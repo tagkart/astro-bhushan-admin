@@ -1,0 +1,139 @@
+import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../api/chat_api.dart';
+import '../core/constants.dart';
+import '../models/message.dart';
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+class MessageState {
+  final List<Message> messages;
+  final bool isLoading;
+  final bool isSending;
+  final String? error;
+
+  const MessageState({
+    this.messages = const [],
+    this.isLoading = false,
+    this.isSending = false,
+    this.error,
+  });
+
+  int get lastId => messages.isEmpty ? 0 : messages.last.id;
+
+  MessageState copyWith({
+    List<Message>? messages,
+    bool? isLoading,
+    bool? isSending,
+    String? error,
+    bool clearError = false,
+  }) =>
+      MessageState(
+        messages: messages ?? this.messages,
+        isLoading: isLoading ?? this.isLoading,
+        isSending: isSending ?? this.isSending,
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+// ── Notifier ──────────────────────────────────────────────────────────────────
+
+class MessageNotifier extends StateNotifier<MessageState> {
+  MessageNotifier(this.userId) : super(const MessageState()) {
+    _fetchInitial();
+  }
+
+  final int userId;
+  Timer? _timer;
+
+  Future<void> _fetchInitial() async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final msgs = await ChatApi.instance.fetchMessages(userId: userId);
+      state = state.copyWith(messages: msgs, isLoading: false);
+      _markRead();
+      _startPolling();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  void _startPolling() {
+    _timer = Timer.periodic(AppConstants.messagePollInterval, (_) => _poll());
+  }
+
+  Future<void> _poll() async {
+    try {
+      final newMsgs = await ChatApi.instance.fetchMessages(
+        userId: userId,
+        since: state.lastId,
+      );
+      if (newMsgs.isNotEmpty) {
+        state = state.copyWith(
+          messages: [...state.messages, ...newMsgs],
+        );
+        _markRead();
+      }
+    } catch (_) {
+      // silent poll failure
+    }
+  }
+
+  Future<void> _markRead() async {
+    try {
+      await ChatApi.instance.markRead(userId);
+    } catch (_) {}
+  }
+
+  Future<void> sendText(String body) async {
+    if (body.trim().isEmpty) return;
+    state = state.copyWith(isSending: true, clearError: true);
+    try {
+      final msg = await ChatApi.instance.sendTextMessage(
+        userId: userId,
+        body: body.trim(),
+      );
+      state = state.copyWith(
+        messages: [...state.messages, msg],
+        isSending: false,
+      );
+    } catch (e) {
+      state = state.copyWith(isSending: false, error: e.toString());
+    }
+  }
+
+  Future<void> sendFile({
+    required String filePath,
+    required String fileName,
+    String? caption,
+  }) async {
+    state = state.copyWith(isSending: true, clearError: true);
+    try {
+      final msg = await ChatApi.instance.sendFileMessage(
+        userId: userId,
+        filePath: filePath,
+        fileName: fileName,
+        caption: caption,
+      );
+      state = state.copyWith(
+        messages: [...state.messages, msg],
+        isSending: false,
+      );
+    } catch (e) {
+      state = state.copyWith(isSending: false, error: e.toString());
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+// ── Provider (family — one instance per userId) ───────────────────────────────
+
+final messageProvider =
+    StateNotifierProvider.family<MessageNotifier, MessageState, int>(
+  (_, userId) => MessageNotifier(userId),
+);
