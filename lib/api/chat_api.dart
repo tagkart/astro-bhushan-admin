@@ -63,4 +63,11 @@ class ChatApi {
       'uid': userId,
     });
   }
+
+  Future<void> endChat(int userId) async {
+    await _client.post('/messages.php', {
+      'action': 'end_chat',
+      'uid': userId,
+    });
+  }
 }
