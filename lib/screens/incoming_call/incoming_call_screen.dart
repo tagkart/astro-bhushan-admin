@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../api/calls_api.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/constants.dart';
@@ -11,14 +12,55 @@ import '../../providers/calls_provider.dart';
 
 // ── Ringing screen ────────────────────────────────────────────────────────────
 
-class IncomingCallScreen extends ConsumerWidget {
+class IncomingCallScreen extends ConsumerStatefulWidget {
   final IncomingCallRequest request;
   const IncomingCallScreen({super.key, required this.request});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(incomingCallProvider);
+  ConsumerState<IncomingCallScreen> createState() =>
+      _IncomingCallScreenState();
+}
 
+class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
+  bool _busy = false;
+  String? _localError;
+
+  Future<void> _accept() async {
+    setState(() { _busy = true; _localError = null; });
+    try {
+      final session = await CallsApi.instance.acceptCall(widget.request.requestId);
+      if (!mounted) return;
+      FcmService.instance.cancelCallNotification();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ActiveCallScreen(
+            request: widget.request,
+            session: session,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _localError = e.toString()
+            .replaceAll('Exception: ', '')
+            .replaceAll('ApiException: ', '');
+      });
+    }
+  }
+
+  Future<void> _decline() async {
+    setState(() { _busy = true; _localError = null; });
+    try {
+      await CallsApi.instance.declineCall(widget.request.requestId);
+    } catch (_) {}
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF1A1A2E),
       body: SafeArea(
@@ -89,6 +131,34 @@ class IncomingCallScreen extends ConsumerWidget {
 
             const Spacer(),
 
+            // ── Error message ────────────────────────────────────────
+            if (_localError != null)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 24),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withOpacity(0.9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline,
+                        color: Colors.white, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _localError!,
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            const SizedBox(height: 16),
+
             // Pulse ring animation
             const _PulseRing(),
 
@@ -96,7 +166,8 @@ class IncomingCallScreen extends ConsumerWidget {
 
             // Accept / Decline buttons
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
@@ -105,42 +176,47 @@ class IncomingCallScreen extends ConsumerWidget {
                     icon: Icons.call_end,
                     color: AppColors.danger,
                     label: 'Decline',
-                    onTap: state.isConnecting
-                        ? null
-                        : () async {
-                            await ref
-                                .read(incomingCallProvider.notifier)
-                                .decline(request.requestId);
-                            if (context.mounted) Navigator.pop(context);
-                          },
+                    onTap: _busy ? null : _decline,
                   ),
 
                   // Accept
-                  _CallButton(
-                    icon: Icons.call,
-                    color: AppColors.success,
-                    label: 'Accept',
-                    onTap: state.isConnecting
-                        ? null
-                        : () async {
-                            final session = await ref
-                                .read(incomingCallProvider.notifier)
-                                .accept(request.requestId);
-                            if (session != null && context.mounted) {
-                              // Cancel ringing notification
-                              FcmService.instance.cancelCallNotification();
-                              Navigator.pushReplacement(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ActiveCallScreen(
-                                    request: request,
-                                    session: session,
+                  _busy
+                      ? Column(
+                          children: [
+                            Container(
+                              width: 68,
+                              height: 68,
+                              decoration: BoxDecoration(
+                                color: AppColors.success,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        AppColors.success.withOpacity(0.5),
+                                    blurRadius: 16,
                                   ),
+                                ],
+                              ),
+                              child: const Padding(
+                                padding: EdgeInsets.all(18),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
                                 ),
-                              );
-                            }
-                          },
-                  ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text('Connecting…',
+                                style: AppTextStyles.bodySmall
+                                    .copyWith(color: Colors.white70)),
+                          ],
+                        )
+                      : _CallButton(
+                          icon: Icons.call,
+                          color: AppColors.success,
+                          label: 'Accept',
+                          onTap: _accept,
+                        ),
                 ],
               ),
             ),
@@ -211,11 +287,14 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
 
   Future<void> _end() async {
     _timer?.cancel();
-    await _engine.leaveChannel();
-    await _engine.release();
-    await ref
-        .read(incomingCallProvider.notifier)
-        .endCall(widget.request.requestId);
+    if (_engineReady) {
+      try { await _engine.leaveChannel(); } catch (_) {}
+      try { await _engine.release(); } catch (_) {}
+      _engineReady = false;
+    }
+    try {
+      await CallsApi.instance.endCall(widget.request.requestId);
+    } catch (_) {}
     if (mounted) Navigator.pop(context);
   }
 
@@ -229,8 +308,8 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
   void dispose() {
     _timer?.cancel();
     if (_engineReady) {
-      _engine.leaveChannel();
-      _engine.release();
+      try { _engine.leaveChannel(); } catch (_) {}
+      try { _engine.release(); } catch (_) {}
     }
     super.dispose();
   }
