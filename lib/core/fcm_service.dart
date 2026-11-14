@@ -1,4 +1,5 @@
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -71,6 +72,7 @@ class FcmService {
     importance: Importance.max,
     playSound: true,
     enableVibration: true,
+    showBadge: true,
   );
 
   // Message channel
@@ -194,23 +196,30 @@ class FcmService {
           'Incoming Calls',
           importance: Importance.max,
           priority: Priority.max,
-          fullScreenIntent: true,   // ← This shows call screen even when locked
+          fullScreenIntent: true,
           playSound: true,
           enableVibration: true,
-          ongoing: true,            // ← Can't be dismissed by swipe
+          ongoing: true,
           autoCancel: false,
           icon: '@mipmap/ic_launcher',
           category: AndroidNotificationCategory.call,
+          visibility: NotificationVisibility.public, // show on lock screen
+          additionalFlags: Int32List.fromList([
+            0x00000080, // FLAG_TURN_SCREEN_ON
+            0x00800000, // FLAG_SHOW_WHEN_LOCKED
+          ]),
           actions: [
             const AndroidNotificationAction(
               'decline',
-              'Decline',
+              '❌ Decline',
               cancelNotification: true,
+              showsUserInterface: false,
             ),
             const AndroidNotificationAction(
               'accept',
-              'Accept',
+              '✅ Accept',
               cancelNotification: true,
+              showsUserInterface: true,
             ),
           ],
         ),
