@@ -85,7 +85,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
               ),
               child: Center(
                 child: Text(
-                  request.name.isNotEmpty ? request.name[0].toUpperCase() : '?',
+                  widget.request.name.isNotEmpty ? widget.request.name[0].toUpperCase() : '?',
                   style: AppTextStyles.displayLarge.copyWith(
                     color: AppColors.primary,
                     fontSize: 48,
@@ -96,7 +96,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
             const SizedBox(height: 24),
 
             Text(
-              request.name,
+              widget.request.name,
               style: AppTextStyles.headlineMedium.copyWith(
                 color: Colors.white,
                 fontSize: 26,
@@ -104,7 +104,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              request.userCode,
+              widget.request.userCode,
               style: AppTextStyles.bodyMedium.copyWith(color: Colors.white54),
             ),
             const SizedBox(height: 10),
@@ -131,10 +131,15 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
             const Spacer(),
 
-            // ── Error message ────────────────────────────────────────
+            // Pulse ring animation (center)
+            const _PulseRing(),
+
+            const Spacer(),
+
+            // Error message (above buttons)
             if (_localError != null)
               Container(
-                margin: const EdgeInsets.symmetric(horizontal: 24),
+                margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
@@ -157,13 +162,6 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                 ),
               ),
 
-            const SizedBox(height: 16),
-
-            // Pulse ring animation
-            const _PulseRing(),
-
-            const Spacer(),
-
             // Accept / Decline buttons
             Padding(
               padding:
@@ -179,7 +177,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                     onTap: _busy ? null : _decline,
                   ),
 
-                  // Accept
+                  // Accept — show spinner when connecting
                   _busy
                       ? Column(
                           children: [
@@ -191,8 +189,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color:
-                                        AppColors.success.withOpacity(0.5),
+                                    color: AppColors.success.withOpacity(0.5),
                                     blurRadius: 16,
                                   ),
                                 ],
