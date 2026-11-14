@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/auth_api.dart';
@@ -82,6 +83,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
         admin: result.admin,
         isLoading: false,
       );
+
+      // Register FCM device token right after login
+      try {
+        final fcmToken = await FirebaseMessaging.instance.getToken();
+        if (fcmToken != null) {
+          await AuthApi.instance.registerDevice(fcmToken);
+        }
+      } catch (_) {}
+
       return true;
     } catch (e) {
       state = state.copyWith(
