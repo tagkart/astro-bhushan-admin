@@ -9,15 +9,11 @@ build/
 flutter_*.png
 *.iml
 
-# Android
+# Android — keep gradle wrapper and gradlew
 android/local.properties
 android/.gradle
 android/captures/
-android/gradlew
-android/gradlew.bat
-# Keep gradle wrapper — needed for build
-# android/gradle/
-**/android/**/GeneratedPluginRegistrant.java
+# DO NOT ignore gradlew, gradlew.bat, gradle/wrapper — they are needed for build
 
 # IDE
 .idea/
@@ -30,6 +26,3 @@ android/gradlew.bat
 # OS
 .DS_Store
 Thumbs.db
-
-# Sensitive (DO NOT commit)
-# android/app/google-services.json  ← keep this if private repo

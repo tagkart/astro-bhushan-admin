@@ -6,8 +6,10 @@ workflows:
       flutter: 3.22.3
       java: 17
     scripts:
-      - name: Get Flutter packages
-        script: flutter pub get
+      - name: Set local.properties
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
+          echo "flutter.sdk=$FLUTTER_ROOT" >> android/local.properties
 
       - name: Set Gradle wrapper to 8.7
         script: |
@@ -18,6 +20,12 @@ workflows:
           zipStorePath=wrapper/dists
           distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-all.zip
           EOF
+
+      - name: Make gradlew executable
+        script: chmod +x android/gradlew
+
+      - name: Get Flutter packages
+        script: flutter pub get
 
       - name: Build APK
         script: flutter build apk --release
