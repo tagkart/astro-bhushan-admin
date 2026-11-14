@@ -3,31 +3,27 @@ workflows:
     name: Android APK Build
     max_build_duration: 60
     environment:
-      flutter: 3.19.6
+      flutter: 3.22.3
       java: 17
     scripts:
       - name: Get Flutter packages
         script: flutter pub get
 
-      - name: Set Gradle wrapper to 8.4
+      - name: Set Gradle wrapper to 8.7
         script: |
-          cd android
-          cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
+          cat > android/gradle/wrapper/gradle-wrapper.properties << 'EOF'
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.4-all.zip
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-all.zip
           EOF
-          cd ..
 
       - name: Build APK
-        script: |
-          flutter build apk --release
+        script: flutter build apk --release
 
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
-      - build/app/outputs/flutter-apk/app-debug.apk
 
     publishing:
       email:
