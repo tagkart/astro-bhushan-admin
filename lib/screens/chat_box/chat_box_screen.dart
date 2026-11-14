@@ -42,6 +42,15 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
     WidgetsBinding.instance.addObserver(this);
     _scrollCtrl.addListener(_onScroll);
     _textCtrl.addListener(() => setState(() {}));
+    // Scroll to bottom when keyboard opens
+    _inputFocus.addListener(() {
+      if (_inputFocus.hasFocus) {
+        Future.delayed(const Duration(milliseconds: 350), () {
+          _isUserScrolling = false;
+          _scrollToBottom(force: true);
+        });
+      }
+    });
   }
 
   @override
@@ -912,9 +921,10 @@ class _MessageComposer extends StatelessWidget {
         left: 8,
         right: 8,
         top: 8,
-        bottom: MediaQuery.of(context).viewInsets.bottom +
-            MediaQuery.of(context).padding.bottom +
-            8,
+        // resizeToAvoidBottomInset=true already shifts the body up.
+        // We only add safe-area bottom (home indicator on Android).
+        // Do NOT add viewInsets.bottom here — that would double-count the keyboard.
+        bottom: MediaQuery.of(context).padding.bottom + 8,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
