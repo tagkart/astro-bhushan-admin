@@ -68,3 +68,4 @@ flutter build apk --release   # production APK
 | File upload | `multipart/form-data` via `Dio.FormData`. Supports images (gallery/camera) and PDFs. |
 | Pagination | Call history uses `page` + `limit` params, load-more on scroll. |
 | Offline toggle | Optimistic UI update + API call. Rolls back on failure. |
+"# astro-bhushan-admin" 
