@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/fcm_service.dart';
 import '../providers/calls_provider.dart';
 import '../screens/incoming_call/incoming_call_screen.dart';
 
 /// Wraps the app shell and watches for incoming calls.
-/// When a call arrives it pushes the [IncomingCallScreen] on top.
+/// Pushes IncomingCallScreen when a call arrives — works from foreground,
+/// background, and terminated state (via FCM fullScreenIntent).
 class IncomingCallListener extends ConsumerWidget {
   final Widget child;
   const IncomingCallListener({super.key, required this.child});
@@ -14,16 +16,30 @@ class IncomingCallListener extends ConsumerWidget {
     ref.listen<IncomingCallState>(incomingCallProvider, (prev, next) {
       final hadActive = prev?.active != null;
       final hasActive = next.active != null;
+      final callJustEnded = hadActive && !hasActive && !next.inCall;
 
+      // New call arrived — show ringing screen
       if (!hadActive && hasActive && !next.inCall) {
-        // New incoming call — show ringing screen
+        // Cancel the notification (we're showing UI now)
+        FcmService.instance.cancelCallNotification();
+
         Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute(
+          PageRouteBuilder(
             fullscreenDialog: true,
-            builder: (_) =>
+            pageBuilder: (_, __, ___) =>
                 IncomingCallScreen(request: next.active!),
+            transitionsBuilder: (_, anim, __, child) => FadeTransition(
+              opacity: anim,
+              child: child,
+            ),
           ),
         );
+      }
+
+      // Call ended / declined — pop if ringing screen is showing
+      if (callJustEnded) {
+        final nav = Navigator.of(context, rootNavigator: true);
+        if (nav.canPop()) nav.pop();
       }
     });
 

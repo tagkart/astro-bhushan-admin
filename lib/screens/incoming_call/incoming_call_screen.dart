@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/constants.dart';
+import '../../core/fcm_service.dart';
 import '../../models/call_rtc.dart';
 import '../../providers/calls_provider.dart';
 
@@ -126,6 +127,8 @@ class IncomingCallScreen extends ConsumerWidget {
                                 .read(incomingCallProvider.notifier)
                                 .accept(request.requestId);
                             if (session != null && context.mounted) {
+                              // Cancel ringing notification
+                              FcmService.instance.cancelCallNotification();
                               Navigator.pushReplacement(
                                 context,
                                 MaterialPageRoute(

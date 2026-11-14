@@ -1,14 +1,59 @@
+import 'dart:isolate';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/auth_api.dart';
 import '../providers/chat_provider.dart';
 import '../providers/calls_provider.dart';
 
-// Top-level background message handler (must be a top-level function)
+// ── Background handler — MUST be top-level ───────────────────────────────────
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
-  // No UI work here — just handle data silently
+  // Show local notification for background incoming_call and new_message
+  final type = message.data['type'] as String?;
+  final plugin = FlutterLocalNotificationsPlugin();
+
+  const initSettings = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+  );
+  await plugin.initialize(initSettings);
+
+  if (type == 'incoming_call') {
+    await plugin.show(
+      999,
+      message.data['caller_name'] ?? 'Incoming Call',
+      'Tap to answer',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'incoming_calls',
+          'Incoming Calls',
+          importance: Importance.max,
+          priority: Priority.max,
+          fullScreenIntent: true,
+          playSound: true,
+          enableVibration: true,
+          icon: '@mipmap/ic_launcher',
+          category: AndroidNotificationCategory.call,
+        ),
+      ),
+    );
+  } else if (type == 'new_message') {
+    await plugin.show(
+      998,
+      message.notification?.title ?? 'New Message',
+      message.notification?.body ?? message.data['body'] ?? '',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'messages',
+          'Messages',
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@mipmap/ic_launcher',
+        ),
+      ),
+    );
+  }
 }
 
 class FcmService {
@@ -18,7 +63,7 @@ class FcmService {
   final _messaging = FirebaseMessaging.instance;
   final _localNotifications = FlutterLocalNotificationsPlugin();
 
-  // Android high-priority channel for incoming calls
+  // Incoming call channel — full screen intent
   static const _callChannel = AndroidNotificationChannel(
     'incoming_calls',
     'Incoming Calls',
@@ -28,7 +73,7 @@ class FcmService {
     enableVibration: true,
   );
 
-  // General channel for messages
+  // Message channel
   static const _msgChannel = AndroidNotificationChannel(
     'messages',
     'Messages',
@@ -36,6 +81,9 @@ class FcmService {
     importance: Importance.high,
     playSound: true,
   );
+
+  // Navigator key — needed to push IncomingCallScreen from background/terminated
+  static GlobalKey<NavigatorState>? navigatorKey;
 
   Future<void> init(WidgetRef ref) async {
     // 1. Request permission
@@ -45,32 +93,49 @@ class FcmService {
       sound: true,
     );
 
-    // 2. Create Android notification channels
+    // 2. Show notifications even when app is in foreground
+    await _messaging.setForegroundNotificationPresentationOptions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    // 3. Create Android channels
     final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(_callChannel);
     await androidPlugin?.createNotificationChannel(_msgChannel);
 
-    // 3. Init local notifications
+    // 4. Init local notifications
     const initSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
-    await _localNotifications.initialize(initSettings);
+    await _localNotifications.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (details) {
+        // Tap on notification — handle navigation
+        _onNotificationTap(details.payload);
+      },
+    );
 
-    // 4. Register background handler
+    // 5. Background handler
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
 
-    // 5. Foreground handler
+    // 6. Foreground message handler
     FirebaseMessaging.onMessage.listen((msg) => _handle(msg, ref));
 
-    // 6. When app opened from notification
+    // 7. App opened from notification (background → foreground)
     FirebaseMessaging.onMessageOpenedApp.listen((msg) => _handle(msg, ref));
 
-    // 7. Register FCM token with backend
-    await _registerToken();
+    // 8. App opened from terminated state via notification
+    final initial = await _messaging.getInitialMessage();
+    if (initial != null) {
+      _handle(initial, ref);
+    }
 
-    // 8. Listen for token refresh
+    // 9. Register FCM token
+    await _registerToken();
     _messaging.onTokenRefresh.listen((_) => _registerToken());
   }
 
@@ -80,9 +145,7 @@ class FcmService {
       if (token != null) {
         await AuthApi.instance.registerDevice(token);
       }
-    } catch (_) {
-      // non-fatal
-    }
+    } catch (_) {}
   }
 
   void _handle(RemoteMessage message, WidgetRef ref) {
@@ -90,30 +153,70 @@ class FcmService {
 
     switch (type) {
       case 'new_message':
-        // Refresh chat list silently
         ref.read(chatListProvider.notifier).fetch(silent: true);
-        // Show local notification if data has title/body
         _showNotification(
           id: 1,
-          title: message.notification?.title ?? 'New message',
-          body: message.notification?.body ?? '',
+          title: message.notification?.title ??
+              message.data['sender_name'] ??
+              'New Message',
+          body: message.notification?.body ??
+              message.data['body'] ??
+              'You have a new message',
           channelId: _msgChannel.id,
+          payload: 'new_message',
         );
 
       case 'incoming_call':
-        // Poll immediately for incoming call
+        // Refresh provider — IncomingCallListener will show the screen
         ref.invalidate(incomingCallProvider);
-        _showNotification(
-          id: 2,
-          title: message.notification?.title ?? 'Incoming Call',
-          body: message.notification?.body ?? '',
-          channelId: _callChannel.id,
+        _showIncomingCallNotification(
+          callerName: message.data['caller_name'] ?? 'Unknown',
+          userCode: message.data['user_code'] ?? '',
         );
 
-      // 'call_accepted' and 'call_declined' are user-side only — ignore
       default:
         break;
     }
+  }
+
+  // Full-screen intent notification for incoming call (WhatsApp-style)
+  void _showIncomingCallNotification({
+    required String callerName,
+    required String userCode,
+  }) {
+    _localNotifications.show(
+      999,
+      '📞 Incoming Audio Call',
+      '$callerName  $userCode',
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _callChannel.id,
+          'Incoming Calls',
+          importance: Importance.max,
+          priority: Priority.max,
+          fullScreenIntent: true,   // ← This shows call screen even when locked
+          playSound: true,
+          enableVibration: true,
+          ongoing: true,            // ← Can't be dismissed by swipe
+          autoCancel: false,
+          icon: '@mipmap/ic_launcher',
+          category: AndroidNotificationCategory.call,
+          actions: [
+            const AndroidNotificationAction(
+              'decline',
+              'Decline',
+              cancelNotification: true,
+            ),
+            const AndroidNotificationAction(
+              'accept',
+              'Accept',
+              cancelNotification: true,
+            ),
+          ],
+        ),
+      ),
+      payload: 'incoming_call',
+    );
   }
 
   void _showNotification({
@@ -121,6 +224,7 @@ class FcmService {
     required String title,
     required String body,
     required String channelId,
+    String? payload,
   }) {
     _localNotifications.show(
       id,
@@ -137,6 +241,19 @@ class FcmService {
           icon: '@mipmap/ic_launcher',
         ),
       ),
+      payload: payload,
     );
+  }
+
+  void _onNotificationTap(String? payload) {
+    // Handle notification tap — navigate to relevant screen
+    if (payload == 'incoming_call') {
+      // IncomingCallListener will handle this via provider
+    }
+  }
+
+  // Cancel the incoming call notification (call accepted/declined)
+  void cancelCallNotification() {
+    _localNotifications.cancel(999);
   }
 }
