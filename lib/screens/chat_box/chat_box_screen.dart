@@ -305,7 +305,7 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
                     Container(
                       width: 1,
                       height: 10,
-                      color: Colors.white30,
+                      color: Colors.white.withOpacity(0.30),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -804,7 +804,7 @@ class _FileBubble extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isMe ? Colors.white20 : AppColors.primaryLight,
+                color: isMe ? Colors.white.withOpacity(0.20) : AppColors.primaryLight,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(Icons.picture_as_pdf,
