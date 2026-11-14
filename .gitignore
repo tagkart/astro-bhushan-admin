@@ -15,7 +15,8 @@ android/.gradle
 android/captures/
 android/gradlew
 android/gradlew.bat
-android/gradle/
+# Keep gradle wrapper — needed for build
+# android/gradle/
 **/android/**/GeneratedPluginRegistrant.java
 
 # IDE
