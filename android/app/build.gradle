@@ -7,8 +7,8 @@ plugins {
 
 android {
     namespace "com.astrobhushan.admin"
-    compileSdk flutter.compileSdkVersion
-    ndkVersion flutter.ndkVersion
+    compileSdk 34
+    ndkVersion "27.0.12077973"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -22,7 +22,7 @@ android {
     defaultConfig {
         applicationId "com.astrobhushan.admin"
         minSdk 21
-        targetSdk flutter.targetSdkVersion
+        targetSdk 34
         versionCode flutter.versionCode
         versionName flutter.versionName
         multiDexEnabled true
