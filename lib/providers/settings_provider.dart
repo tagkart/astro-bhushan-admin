@@ -52,9 +52,9 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   }
 
   Future<void> setOnline(bool online) async {
-    // Optimistic update
     if (state.settings == null) return;
     final prev = state.settings!;
+    // Optimistic update
     state = state.copyWith(
       settings: prev.copyWith(astrologerOnline: online),
       clearError: true,
@@ -63,12 +63,12 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
       final updated = await SettingsApi.instance.updateSettings({
         'astrologer_online': online,
       });
+      // Re-fetch fresh data from server immediately
+      await fetch();
       state = state.copyWith(
-        settings: updated,
-        successMessage: online ? 'You are now Online' : 'You are now Offline',
+        successMessage: online ? '✅ You are now Online' : '🔴 You are now Offline',
       );
     } catch (e) {
-      // Rollback
       state = state.copyWith(settings: prev, error: e.toString());
     }
   }
@@ -79,14 +79,15 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   }) async {
     state = state.copyWith(isSaving: true, clearError: true, clearSuccess: true);
     try {
-      final updated = await SettingsApi.instance.updateSettings({
+      await SettingsApi.instance.updateSettings({
         'chat_rate_per_minute': chatRate,
         'call_rate_per_minute': callRate,
       });
+      // Re-fetch fresh data from server
+      await fetch();
       state = state.copyWith(
-        settings: updated,
         isSaving: false,
-        successMessage: 'Rates updated successfully',
+        successMessage: '✅ Rates updated successfully',
       );
     } catch (e) {
       state = state.copyWith(isSaving: false, error: e.toString());

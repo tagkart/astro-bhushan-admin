@@ -157,6 +157,7 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.chatBg,
+      // resizeToAvoidBottomInset: true is default — keyboard pushes everything up
       appBar: AppBar(
         titleSpacing: 0,
         title: Column(
@@ -175,47 +176,49 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen> {
         children: [
           // ── Messages ──────────────────────────────────────────────
           Expanded(
-            child: Builder(builder: (_) {
-              if (msgState.isLoading) {
-                return const Center(
-                  child: CircularProgressIndicator(color: AppColors.primary),
-                );
-              }
-              if (msgState.messages.isEmpty) {
-                return Center(
-                  child: Text(
-                    'No messages yet.\nSay hello! 👋',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.bodyMedium
-                        .copyWith(color: AppColors.textSecondary),
-                  ),
-                );
-              }
-              return ListView.builder(
-                controller: _scrollCtrl,
-                padding:
-                    const EdgeInsets.symmetric(vertical: 8),
-                itemCount: msgState.messages.length,
-                itemBuilder: (_, i) {
-                  final msg = msgState.messages[i];
-                  return MessageBubble(
-                    message: msg,
-                    onImageTap: msg.attachmentUrl != null
-                        ? () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => FullScreenImage(
-                                    url: msg.attachmentUrl!),
-                              ),
-                            )
-                        : null,
-                    onFileTap: msg.attachmentUrl != null
-                        ? (url, name) => _openFile(url, name)
-                        : null,
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: Builder(builder: (ctx) {
+                if (msgState.isLoading) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
                   );
-                },
-              );
-            }),
+                }
+                if (msgState.messages.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No messages yet.\nSay hello! 👋',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodyMedium
+                          .copyWith(color: AppColors.textSecondary),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: msgState.messages.length,
+                  itemBuilder: (_, i) {
+                    final msg = msgState.messages[i];
+                    return MessageBubble(
+                      message: msg,
+                      onImageTap: msg.attachmentUrl != null
+                          ? () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      FullScreenImage(url: msg.attachmentUrl!),
+                                ),
+                              )
+                          : null,
+                      onFileTap: msg.attachmentUrl != null
+                          ? (url, name) => _openFile(url, name)
+                          : null,
+                    );
+                  },
+                );
+              }),
+            ),
           ),
 
           // ── Input bar ─────────────────────────────────────────────
@@ -229,13 +232,11 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen> {
             ),
             child: Row(
               children: [
-                // Attachment
                 IconButton(
-                  icon: const Icon(Icons.attach_file, color: AppColors.textSecondary),
+                  icon: const Icon(Icons.attach_file,
+                      color: AppColors.textSecondary),
                   onPressed: _pickAttachment,
                 ),
-
-                // Text field
                 Expanded(
                   child: TextField(
                     controller: _textCtrl,
@@ -257,8 +258,6 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
-
-                // Send
                 GestureDetector(
                   onTap: msgState.isSending ? null : _send,
                   child: AnimatedContainer(
@@ -275,7 +274,8 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen> {
                             child: CircularProgressIndicator(
                                 strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.send, color: Colors.white, size: 20),
+                        : const Icon(Icons.send,
+                            color: Colors.white, size: 20),
                   ),
                 ),
               ],

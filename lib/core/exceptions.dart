@@ -15,5 +15,7 @@ class UnauthorizedException extends ApiException {
 
 class NetworkException extends ApiException {
   const NetworkException()
-      : super('Network error. Please check your connection.');
+      : super(
+          'No internet connection. Please check your network and try again.',
+        );
 }

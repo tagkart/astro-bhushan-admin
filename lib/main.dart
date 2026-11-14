@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/app_theme.dart';
 import 'core/fcm_service.dart';
 import 'core/router.dart';
+import 'widgets/no_internet_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,7 +41,9 @@ class AstroBhushanApp extends ConsumerWidget {
       routerConfig: router,
       debugShowCheckedModeBanner: false,
       builder: (context, child) => _FcmInitializer(
-        child: child ?? const SizedBox.shrink(),
+        child: NoInternetBanner(
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }
