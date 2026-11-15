@@ -280,7 +280,7 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     // Create engine
     await ZegoExpressEngine.createEngineWithProfile(ZegoEngineProfile(
       appId,
-      ZegoScenario.standardVoiceCall,
+      ZegoScenario.StandardVoiceCall,
       appSign: appSign,
     ));
 
@@ -346,15 +346,6 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     final m = _elapsed.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = _elapsed.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    ZegoExpressEngine.onRoomStreamUpdate  = null;
-    ZegoExpressEngine.onRoomStateUpdate   = null;
-    ZegoExpressEngine.destroyEngine().catchError((_) {});
-    super.dispose();
   }
 
   @override
