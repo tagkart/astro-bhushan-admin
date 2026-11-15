@@ -24,5 +24,5 @@ class AppConstants {
   // App ID is used as fallback only. The primary source is the API response
   // from POST /calls_rtc.php?action=accept (field: app_id).
   // App Certificate lives SERVER-SIDE only (PHP) — never put it in app code.
-  static const String agoraAppId = 'd1efdabe3cae4a67ba5623dc8e3543b3';
+  static const String agoraAppId = '74697ebf9b2b41f4bb3da4fd36596596';
 }
