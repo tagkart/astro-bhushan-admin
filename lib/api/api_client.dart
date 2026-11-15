@@ -17,7 +17,7 @@ class ApiClient {
       BaseOptions(
         baseUrl: AppConstants.baseUrl,
         connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 60), // 60s for large file uploads
         headers: {'Content-Type': 'application/json'},
       ),
     );
@@ -113,7 +113,7 @@ class ApiClient {
     return data;
   }
 
-  /// Performs a multipart POST (file upload).
+  /// Performs a multipart POST (file upload) — longer timeout for large files.
   Future<Map<String, dynamic>> postMultipart(
     String path,
     FormData formData,
@@ -121,7 +121,11 @@ class ApiClient {
     final resp = await _dio.post<Map<String, dynamic>>(
       path,
       data: formData,
-      options: Options(contentType: 'multipart/form-data'),
+      options: Options(
+        contentType: 'multipart/form-data',
+        sendTimeout: const Duration(seconds: 120),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
     );
     final data = resp.data!;
     if (data['ok'] == false) {

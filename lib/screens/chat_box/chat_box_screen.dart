@@ -114,18 +114,44 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
     );
     if (choice == null || !mounted) return;
 
+    const maxBytes = 10 * 1024 * 1024; // 10 MB
+
     if (choice == 'gallery' || choice == 'camera') {
       final src = choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
       final xFile = await _picker.pickImage(source: src, imageQuality: 85);
       if (xFile == null || !mounted) return;
+
+      final size = await xFile.length();
+      if (size > maxBytes) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image is too large. Max size is 10 MB.'),
+          backgroundColor: AppColors.danger,
+        ));
+        return;
+      }
+
       _isUserScrolling = false;
       await ref.read(messageProvider(widget.chat.userId).notifier).sendFile(
             filePath: xFile.path, fileName: xFile.name);
+
     } else if (choice == 'pdf') {
-      final result = await FilePicker.platform
-          .pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'doc', 'docx'],
+        withData: false,
+      );
       if (result == null || result.files.single.path == null || !mounted) return;
       final f = result.files.single;
+
+      final fileSize = File(f.path!).lengthSync();
+      if (fileSize > maxBytes) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('File is too large. Max size is 10 MB.'),
+          backgroundColor: AppColors.danger,
+        ));
+        return;
+      }
+
       _isUserScrolling = false;
       await ref.read(messageProvider(widget.chat.userId).notifier).sendFile(
             filePath: f.path!, fileName: f.name);
@@ -953,7 +979,11 @@ class _MessageComposer extends StatelessWidget {
                 minLines: 1,
                 maxLines: 5,
                 textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.send,
                 style: AppTextStyles.bodyMedium,
+                onSubmitted: (_) {
+                  if (controller.text.trim().isNotEmpty) onSend();
+                },
                 decoration: const InputDecoration(
                   hintText: 'Type a message…',
                   hintStyle: TextStyle(
@@ -973,23 +1003,11 @@ class _MessageComposer extends StatelessWidget {
 
           const SizedBox(width: 8),
 
-          // Send / mic button
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            transitionBuilder: (child, anim) =>
-                ScaleTransition(scale: anim, child: child),
-            child: hasText
-                ? _SendButton(
-                    key: const ValueKey('send'),
-                    isSending: isSending,
-                    onTap: onSend,
-                  )
-                : _ComposerIconBtn(
-                    key: const ValueKey('mic'),
-                    icon: Icons.mic_none_rounded,
-                    onTap: () {},
-                    color: AppColors.textSecondary,
-                  ),
+          // Send button — always visible, greyed when no text
+          _SendButton(
+            key: const ValueKey('send'),
+            isSending: isSending,
+            onTap: hasText ? onSend : null,
           ),
         ],
       ),
@@ -1024,27 +1042,30 @@ class _ComposerIconBtn extends StatelessWidget {
 
 class _SendButton extends StatelessWidget {
   final bool isSending;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _SendButton({super.key, required this.isSending, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final active = onTap != null && !isSending;
     return GestureDetector(
-      onTap: isSending ? null : onTap,
+      onTap: active ? onTap : null,
       child: Container(
         width: 42,
         height: 42,
         decoration: BoxDecoration(
-          color: AppColors.primary,
+          color: active ? AppColors.primary : AppColors.border,
           shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withOpacity(0.4),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: AppColors.primary.withOpacity(0.4),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
         ),
         child: isSending
             ? const Padding(
@@ -1052,7 +1073,9 @@ class _SendButton extends StatelessWidget {
                 child: CircularProgressIndicator(
                     strokeWidth: 2, color: Colors.white),
               )
-            : const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+            : Icon(Icons.send_rounded,
+                color: active ? Colors.white : AppColors.textSecondary,
+                size: 18),
       ),
     );
   }
