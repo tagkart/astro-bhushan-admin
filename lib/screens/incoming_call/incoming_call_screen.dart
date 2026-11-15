@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:zego_express_engine/zego_express_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/calls_api.dart';
@@ -232,11 +232,11 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   }
 }
 
-// ── Active call screen (Agora joined) ─────────────────────────────────────────
+// ── Active call screen (ZEGOCLOUD joined) ────────────────────────────────────
 
 class ActiveCallScreen extends ConsumerStatefulWidget {
   final IncomingCallRequest request;
-  final AgoraSession session;
+  final AgoraSession session; // reusing model — fields: channel=roomId, appId, token, userId
 
   const ActiveCallScreen({
     super.key,
@@ -249,61 +249,95 @@ class ActiveCallScreen extends ConsumerStatefulWidget {
 }
 
 class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
-  late RtcEngine _engine;
   bool _engineReady = false;
-  bool _muted = false;
-  bool _speakerOn = true;
+  bool _muted       = false;
+  bool _speakerOn   = true;
   Duration _elapsed = Duration.zero;
   Timer? _timer;
+  String? _remoteStreamId;
 
   @override
   void initState() {
     super.initState();
-    _initAgora();
+    _initZego();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() => _elapsed += const Duration(seconds: 1));
     });
   }
 
-  Future<void> _initAgora() async {
-    // Use app_id from API response; fall back to build-time constant
-    final appId = widget.session.appId.isNotEmpty
-        ? widget.session.appId
-        : AppConstants.agoraAppId;
+  Future<void> _initZego() async {
+    final appId   = widget.session.appId.isNotEmpty
+        ? int.tryParse(widget.session.appId) ?? AppConstants.zegoAppId
+        : AppConstants.zegoAppId;
+    final appSign = AppConstants.zegoAppSign;
+    final roomId  = widget.session.channel;
+    final userId  = widget.session.userName.isNotEmpty
+        ? 'admin'
+        : 'admin';
+    final token   = widget.session.token;
 
-    _engine = createAgoraRtcEngine();
-    await _engine.initialize(RtcEngineContext(
-      appId: appId,
-      channelProfile: ChannelProfileType.channelProfileCommunication,
+    // Create engine
+    await ZegoExpressEngine.createEngineWithProfile(ZegoEngineProfile(
+      appId,
+      ZegoScenario.standardVoiceCall,
+      appSign: appSign,
     ));
-    await _engine.enableAudio();
-    await _engine.setEnableSpeakerphone(_speakerOn);
-    await _engine.joinChannel(
-      token: widget.session.token,
-      channelId: widget.session.channel,
-      uid: widget.session.uid,
-      options: const ChannelMediaOptions(
-        clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
-      ),
-    );
+
+    // Listen for remote streams
+    ZegoExpressEngine.onRoomStreamUpdate = (rid, type, streams, _) async {
+      if (type == ZegoUpdateType.Add) {
+        for (final s in streams) {
+          _remoteStreamId = s.streamID;
+          ZegoExpressEngine.instance.startPlayingStream(s.streamID);
+        }
+      } else {
+        for (final s in streams) {
+          ZegoExpressEngine.instance.stopPlayingStream(s.streamID);
+        }
+      }
+    };
+
+    ZegoExpressEngine.onRoomStateUpdate = (rid, state, code, _) {
+      if (state == ZegoRoomState.Connected && mounted) {
+        setState(() => _engineReady = true);
+      }
+    };
+
+    // Login room
+    final user   = ZegoUser(userId, 'Astrologer');
+    final config = ZegoRoomConfig.defaultConfig()..isUserStatusNotify = true;
+    if (token.isNotEmpty) config.token = token;
+
+    await ZegoExpressEngine.instance.loginRoom(roomId, user, config: config);
+
+    // Publish audio stream (no camera)
+    await ZegoExpressEngine.instance.enableCamera(false);
+    final streamId = '${roomId}_admin_audio';
+    await ZegoExpressEngine.instance.startPublishingStream(streamId);
+
+    // Speaker
+    await ZegoExpressEngine.instance.setAudioRouteToSpeaker(_speakerOn);
+
     if (mounted) setState(() => _engineReady = true);
   }
 
   Future<void> _end() async {
     _timer?.cancel();
-    if (_engineReady) {
-      try { await _engine.leaveChannel(); } catch (_) {}
-      try { await _engine.release(); } catch (_) {}
-      _engineReady = false;
-    }
+    try {
+      if (_remoteStreamId != null) {
+        await ZegoExpressEngine.instance.stopPlayingStream(_remoteStreamId!);
+      }
+      await ZegoExpressEngine.instance.stopPublishingStream();
+      await ZegoExpressEngine.instance.logoutRoom(widget.session.channel);
+      await ZegoExpressEngine.destroyEngine();
+    } catch (_) {}
     try {
       await CallsApi.instance.endCall(widget.request.requestId);
     } catch (_) {}
     FcmService.instance.cancelCallNotification();
     if (mounted) {
-      // Pop both ActiveCallScreen and IncomingCallScreen
-      Navigator.of(context).popUntil((route) => route.isFirst || route.settings.name == '/chats');
+      Navigator.of(context).popUntil(
+          (route) => route.isFirst || route.settings.name == '/chats');
     }
   }
 
@@ -311,6 +345,15 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     final m = _elapsed.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = _elapsed.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    ZegoExpressEngine.onRoomStreamUpdate  = null;
+    ZegoExpressEngine.onRoomStateUpdate   = null;
+    ZegoExpressEngine.destroyEngine().catchError((_) {});
+    super.dispose();
   }
 
   @override

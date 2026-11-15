@@ -20,9 +20,12 @@ class AppConstants {
   // --- FCM ---
   static const String fcmPlatform = 'android';
 
-  // --- Agora ---
-  // App ID is used as fallback only. The primary source is the API response
-  // from POST /calls_rtc.php?action=accept (field: app_id).
-  // App Certificate lives SERVER-SIDE only (PHP) — never put it in app code.
-  static const String agoraAppId = '74697ebf9b2b41f4bb3da4fd36596596';
+  // --- ZEGOCLOUD (replaces Agora) ---
+  static const int    zegoAppId   = 1296784952;
+  static const String zegoAppSign = '7f7f13b197eb765a6ab68e2e9c984535c17f68f0550ae796dcc578b1338852a6';
+  // Note: AppSign is needed only in Flutter app for engine init.
+  // ServerSecret lives SERVER-SIDE only — never add it here.
+
+  // Legacy fallback (unused — kept for model compat)
+  static const String agoraAppId = '';
 }
