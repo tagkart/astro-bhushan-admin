@@ -28,9 +28,6 @@ dependencies:
   firebase_messaging: ^14.7.20
   flutter_local_notifications: ^16.3.3
 
-  # Agora audio calls — replaced by ZEGOCLOUD
-  # agora_rtc_engine: ^6.3.2
-
   # ZEGOCLOUD audio calls
   zego_express_engine: ^3.14.5
 

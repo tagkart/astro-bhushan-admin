@@ -20,12 +20,8 @@ class AppConstants {
   // --- FCM ---
   static const String fcmPlatform = 'android';
 
-  // --- ZEGOCLOUD (replaces Agora) ---
+  // --- ZEGOCLOUD ---
   static const int    zegoAppId   = 1296784952;
   static const String zegoAppSign = '7f7f13b197eb765a6ab68e2e9c984535c17f68f0550ae796dcc578b1338852a6';
-  // Note: AppSign is needed only in Flutter app for engine init.
-  // ServerSecret lives SERVER-SIDE only — never add it here.
-
-  // Legacy fallback (unused — kept for model compat)
-  static const String agoraAppId = '';
+  // Note: ServerSecret lives SERVER-SIDE only — never add here.
 }

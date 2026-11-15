@@ -16,12 +16,11 @@ class CallsApi {
     final params = <String, dynamic>{'page': page, 'limit': limit};
     if (status.isNotEmpty) params['status'] = status;
     if (query.isNotEmpty) params['q'] = query;
-
     final data = await _client.get('/calls.php', queryParameters: params);
     return CallsPage.fromJson(data);
   }
 
-  // ── RTC (Agora) ──────────────────────────────────────────────────────────
+  // ── ZEGOCLOUD RTC ─────────────────────────────────────────────────────────
 
   Future<List<IncomingCallRequest>> fetchIncoming() async {
     final data = await _client.get(
@@ -34,12 +33,12 @@ class CallsApi {
         .toList();
   }
 
-  Future<AgoraSession> acceptCall(int requestId) async {
+  Future<ZegoSession> acceptCall(int requestId) async {
     final data = await _client.post('/calls_rtc.php', {
       'action': 'accept',
       'request_id': requestId,
     });
-    return AgoraSession.fromJson(data);
+    return ZegoSession.fromJson(data);
   }
 
   Future<void> declineCall(int requestId) async {
