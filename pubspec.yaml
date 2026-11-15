@@ -31,9 +31,6 @@ dependencies:
   # Agora audio calls
   agora_rtc_engine: ^6.3.2
 
-  # Incoming call UI (WhatsApp/Phone style — works on lock screen, killed app)
-  flutter_callkeep: ^4.0.1
-
   # Image / file picker
   image_picker: ^1.1.2
   file_picker: ^8.0.3
