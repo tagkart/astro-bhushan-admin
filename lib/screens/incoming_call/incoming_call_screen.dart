@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:async';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -359,10 +360,9 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    if (_engineReady) {
-      try { _engine.leaveChannel(); } catch (_) {}
-      try { _engine.release(); } catch (_) {}
-    }
+    ZegoExpressEngine.onRoomStreamUpdate = null;
+    ZegoExpressEngine.onRoomStateUpdate  = null;
+    ZegoExpressEngine.destroyEngine().catchError((_) {});
     super.dispose();
   }
 
@@ -457,7 +457,7 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
                       color: _muted ? Colors.white24 : Colors.white12,
                       onTap: () async {
                         setState(() => _muted = !_muted);
-                        await _engine.muteLocalAudioStream(_muted);
+                        await ZegoExpressEngine.instance.muteMicrophone(_muted);
                       },
                     ),
                     // Speaker
@@ -467,7 +467,7 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
                       color: Colors.white12,
                       onTap: () async {
                         setState(() => _speakerOn = !_speakerOn);
-                        await _engine.setEnableSpeakerphone(_speakerOn);
+                        await ZegoExpressEngine.instance.setAudioRouteToSpeaker(_speakerOn);
                       },
                     ),
                   ],
