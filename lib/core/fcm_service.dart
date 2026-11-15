@@ -67,7 +67,7 @@ void _showFallbackCallNotification(Map<String, dynamic> data) async {
         autoCancel: false,
         icon: '@mipmap/ic_launcher',
         category: AndroidNotificationCategory.call,
-        visibility: AndroidNotificationVisibility.public,
+        visibility: NotificationVisibility.public,
       ),
     ),
   );

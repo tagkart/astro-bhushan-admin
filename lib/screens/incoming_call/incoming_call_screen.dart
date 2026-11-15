@@ -352,9 +352,6 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     }
   }
 
-    if (mounted) setState(() => _engineReady = true);
-  }
-
   Future<void> _end() async {
     _timer?.cancel();
     // Stop ringtone/service just in case
