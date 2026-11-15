@@ -11,50 +11,37 @@ import '../providers/calls_provider.dart';
 // ── Background handler — MUST be top-level ───────────────────────────────────
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
-  // Show local notification for background incoming_call and new_message
   final type = message.data['type'] as String?;
-  final plugin = FlutterLocalNotificationsPlugin();
 
+  // Only show notification for incoming_call in background/terminated state.
+  // new_message notifications are handled by FCM system tray automatically
+  // when app is in background (Firebase shows them from notification block).
+  if (type != 'incoming_call') return;
+
+  final plugin = FlutterLocalNotificationsPlugin();
   const initSettings = InitializationSettings(
     android: AndroidInitializationSettings('@mipmap/ic_launcher'),
   );
   await plugin.initialize(initSettings);
 
-  if (type == 'incoming_call') {
-    await plugin.show(
-      999,
-      message.data['caller_name'] ?? 'Incoming Call',
-      'Tap to answer',
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'incoming_calls',
-          'Incoming Calls',
-          importance: Importance.max,
-          priority: Priority.max,
-          fullScreenIntent: true,
-          playSound: true,
-          enableVibration: true,
-          icon: '@mipmap/ic_launcher',
-          category: AndroidNotificationCategory.call,
-        ),
+  await plugin.show(
+    999,
+    message.data['caller_name'] ?? 'Incoming Call',
+    'Tap to answer',
+    const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'incoming_calls',
+        'Incoming Calls',
+        importance: Importance.max,
+        priority: Priority.max,
+        fullScreenIntent: true,
+        playSound: true,
+        enableVibration: true,
+        icon: '@mipmap/ic_launcher',
+        category: AndroidNotificationCategory.call,
       ),
-    );
-  } else if (type == 'new_message') {
-    await plugin.show(
-      998,
-      message.notification?.title ?? 'New Message',
-      message.notification?.body ?? message.data['body'] ?? '',
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'messages',
-          'Messages',
-          importance: Importance.high,
-          priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class FcmService {
@@ -95,11 +82,12 @@ class FcmService {
       sound: true,
     );
 
-    // 2. Show notifications even when app is in foreground
+    // 2. Foreground me FCM apni notification na dikhaaye —
+    // hum manually _showNotification() se dikhate hain (more control)
     await _messaging.setForegroundNotificationPresentationOptions(
-      alert: true,
+      alert: false,
       badge: true,
-      sound: true,
+      sound: false,
     );
 
     // 3. Create Android channels
