@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:async';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,12 +42,18 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _localError = e.toString()
-            .replaceAll('Exception: ', '')
-            .replaceAll('ApiException: ', '');
-      });
+      // Extract exact server error message
+      String msg = e.toString();
+      if (e is Exception) {
+        msg = msg
+          .replaceAll('Exception: ', '')
+          .replaceAll('ApiException: ', '')
+          .replaceAll('DioException [bad response]: ', '');
+        // Try to get server JSON error
+        final match = RegExp(r'"error"\s*:\s*"([^"]+)"').firstMatch(msg);
+        if (match != null) msg = match.group(1)!;
+      }
+      setState(() { _busy = false; _localError = msg; });
     }
   }
 
@@ -267,14 +272,13 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
   }
 
   Future<void> _initZego() async {
-    final appId   = widget.session.appId.isNotEmpty
-        ? int.tryParse(widget.session.appId) ?? AppConstants.zegoAppId
+    final appId   = widget.session.appId > 0
+        ? widget.session.appId
         : AppConstants.zegoAppId;
     final appSign = AppConstants.zegoAppSign;
-    final roomId  = widget.session.channel;
-    final userId  = widget.session.userName.isNotEmpty
-        ? 'admin'
-        : 'admin';
+    final roomId  = widget.session.roomId.isNotEmpty
+        ? widget.session.roomId
+        : widget.session.channel;
     final token   = widget.session.token;
 
     // Create engine
@@ -329,7 +333,11 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
         await ZegoExpressEngine.instance.stopPlayingStream(_remoteStreamId!);
       }
       await ZegoExpressEngine.instance.stopPublishingStream();
-      await ZegoExpressEngine.instance.logoutRoom(widget.session.channel);
+      await ZegoExpressEngine.instance.logoutRoom(
+        widget.session.roomId.isNotEmpty
+            ? widget.session.roomId
+            : widget.session.channel,
+      );
       await ZegoExpressEngine.destroyEngine();
     } catch (_) {}
     try {

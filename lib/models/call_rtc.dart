@@ -44,6 +44,9 @@ class ZegoSession {
     required this.userName,
   });
 
+  /// Backward-compat alias
+  String get channel => roomId;
+
   factory ZegoSession.fromJson(Map<String, dynamic> j) => ZegoSession(
         roomId:    j['room_id']    as String? ??
                    j['channel']   as String? ?? '',
