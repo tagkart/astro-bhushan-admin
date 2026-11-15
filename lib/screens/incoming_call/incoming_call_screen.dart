@@ -280,48 +280,81 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
         ? widget.session.roomId
         : widget.session.channel;
     final token   = widget.session.token;
+    // Admin userID — must match what server passed to ZegoToken::generate
+    final userId  = widget.session.userId.isNotEmpty
+        ? widget.session.userId
+        : 'admin';
 
-    // Create engine
-    await ZegoExpressEngine.createEngineWithProfile(ZegoEngineProfile(
-      appId,
-      ZegoScenario.StandardVoiceCall,
-      appSign: appSign,
-    ));
+    try {
+      // Create engine with AppSign auth
+      await ZegoExpressEngine.createEngineWithProfile(ZegoEngineProfile(
+        appId,
+        ZegoScenario.StandardVoiceCall,
+        appSign: appSign,
+      ));
 
-    // Listen for remote streams
-    ZegoExpressEngine.onRoomStreamUpdate = (rid, type, streams, _) async {
-      if (type == ZegoUpdateType.Add) {
-        for (final s in streams) {
-          _remoteStreamId = s.streamID;
-          ZegoExpressEngine.instance.startPlayingStream(s.streamID);
+      // Listen for remote streams (user/caller audio)
+      ZegoExpressEngine.onRoomStreamUpdate = (rid, type, streams, _) async {
+        if (type == ZegoUpdateType.Add) {
+          for (final s in streams) {
+            _remoteStreamId = s.streamID;
+            await ZegoExpressEngine.instance.startPlayingStream(s.streamID);
+          }
+        } else {
+          for (final s in streams) {
+            await ZegoExpressEngine.instance.stopPlayingStream(s.streamID);
+          }
         }
-      } else {
-        for (final s in streams) {
-          ZegoExpressEngine.instance.stopPlayingStream(s.streamID);
+      };
+
+      // Room state — connected means call is live
+      ZegoExpressEngine.onRoomStateUpdate = (rid, state, code, _) {
+        debugPrint('[ZEGO App] roomState=$state code=$code');
+        if (mounted && (state == ZegoRoomState.Connected)) {
+          setState(() => _engineReady = true);
         }
+        if (code != 0) {
+          debugPrint('[ZEGO App] ❌ Room error code: $code');
+        }
+      };
+
+      // Login room using token from server
+      final zegoUser = ZegoUser(userId, 'Astrologer');
+      final config   = ZegoRoomConfig.defaultConfig()
+        ..isUserStatusNotify = true
+        ..token = token;
+
+      final result = await ZegoExpressEngine.instance.loginRoom(
+        roomId, zegoUser, config: config,
+      );
+      debugPrint('[ZEGO App] loginRoom result: errorCode=${result.errorCode}');
+
+      if (result.errorCode != 0) {
+        throw Exception('loginRoom failed, code: ${result.errorCode}');
       }
-    };
 
-    ZegoExpressEngine.onRoomStateUpdate = (rid, state, code, _) {
-      if (state == ZegoRoomState.Connected && mounted) {
-        setState(() => _engineReady = true);
+      // Publish admin audio — no camera
+      await ZegoExpressEngine.instance.enableCamera(false);
+      final streamId = '${roomId}_admin_audio';
+      await ZegoExpressEngine.instance.startPublishingStream(streamId);
+      debugPrint('[ZEGO App] Publishing stream: $streamId');
+
+      // Speaker on by default
+      await ZegoExpressEngine.instance.setAudioRouteToSpeaker(_speakerOn);
+
+      if (mounted) setState(() => _engineReady = true);
+
+    } catch (e) {
+      debugPrint('[ZEGO App] _initZego error: $e');
+      if (mounted) {
+        setState(() => _engineReady = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Call connect failed: $e'),
+          backgroundColor: Colors.red,
+        ));
       }
-    };
-
-    // Login room
-    final user   = ZegoUser(userId, 'Astrologer');
-    final config = ZegoRoomConfig.defaultConfig()..isUserStatusNotify = true;
-    if (token.isNotEmpty) config.token = token;
-
-    await ZegoExpressEngine.instance.loginRoom(roomId, user, config: config);
-
-    // Publish audio stream (no camera)
-    await ZegoExpressEngine.instance.enableCamera(false);
-    final streamId = '${roomId}_admin_audio';
-    await ZegoExpressEngine.instance.startPublishingStream(streamId);
-
-    // Speaker
-    await ZegoExpressEngine.instance.setAudioRouteToSpeaker(_speakerOn);
+    }
+  }
 
     if (mounted) setState(() => _engineReady = true);
   }
