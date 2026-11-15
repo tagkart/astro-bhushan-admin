@@ -27,10 +27,11 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
   Future<void> _accept() async {
     setState(() { _busy = true; _localError = null; });
+    // Stop ringtone + foreground service immediately
+    FcmService.instance.stopCallService();
     try {
       final session = await CallsApi.instance.acceptCall(widget.request.requestId);
       if (!mounted) return;
-      FcmService.instance.cancelCallNotification();
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
@@ -42,29 +43,24 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      // Extract exact server error message
-      String msg = e.toString();
-      if (e is Exception) {
-        msg = msg
+      String msg = e.toString()
           .replaceAll('Exception: ', '')
           .replaceAll('ApiException: ', '')
           .replaceAll('DioException [bad response]: ', '');
-        // Try to get server JSON error
-        final match = RegExp(r'"error"\s*:\s*"([^"]+)"').firstMatch(msg);
-        if (match != null) msg = match.group(1)!;
-      }
+      final match = RegExp(r'"error"\s*:\s*"([^"]+)"').firstMatch(msg);
+      if (match != null) msg = match.group(1)!;
       setState(() { _busy = false; _localError = msg; });
     }
   }
 
   Future<void> _decline() async {
     setState(() { _busy = true; _localError = null; });
+    // Stop ringtone + foreground service immediately
+    FcmService.instance.stopCallService();
     try {
       await CallsApi.instance.declineCall(widget.request.requestId);
     } catch (_) {}
-    FcmService.instance.cancelCallNotification();
     if (mounted) {
-      // Pop back — if nothing below, go to home
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       } else {
@@ -361,6 +357,8 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
 
   Future<void> _end() async {
     _timer?.cancel();
+    // Stop ringtone/service just in case
+    FcmService.instance.stopCallService();
     try {
       if (_remoteStreamId != null) {
         await ZegoExpressEngine.instance.stopPlayingStream(_remoteStreamId!);
@@ -376,7 +374,6 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     try {
       await CallsApi.instance.endCall(widget.request.requestId);
     } catch (_) {}
-    FcmService.instance.cancelCallNotification();
     if (mounted) {
       Navigator.of(context).popUntil(
           (route) => route.isFirst || route.settings.name == '/chats');
@@ -394,6 +391,7 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     _timer?.cancel();
     ZegoExpressEngine.onRoomStreamUpdate = null;
     ZegoExpressEngine.onRoomStateUpdate  = null;
+    FcmService.instance.stopCallService();
     ZegoExpressEngine.destroyEngine().catchError((_) {});
     super.dispose();
   }
