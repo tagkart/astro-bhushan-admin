@@ -1,21 +1,31 @@
-import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../api/auth_api.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/calls_provider.dart';
+import 'constants.dart';
 
 // ── Background handler — MUST be top-level ───────────────────────────────────
+// Called when app is killed or in background.
+// IMPORTANT: We check the JWT token in secure storage — if the admin is
+// logged out there will be no token, so we silently drop the notification.
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
   final type = message.data['type'] as String?;
 
-  // Only show notification for incoming_call in background/terminated state.
-  // new_message notifications are handled by FCM system tray automatically
-  // when app is in background (Firebase shows them from notification block).
+  // Auth gate — do not show call notifications to logged-out devices.
+  // Even if the token is still on the server (edge case during logout race),
+  // the app will not display the UI.
+  const storage = FlutterSecureStorage();
+  final jwtToken = await storage.read(key: AppConstants.keyToken);
+  if (jwtToken == null) return; // not logged in — drop silently
+
+  // Only incoming_call needs a manual notification in background.
+  // new_message is shown automatically by FCM when a notification block exists.
   if (type != 'incoming_call') return;
 
   final plugin = FlutterLocalNotificationsPlugin();
@@ -26,8 +36,8 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
 
   await plugin.show(
     999,
-    message.data['caller_name'] ?? 'Incoming Call',
-    'Tap to answer',
+    '📞 ${message.data['caller_name'] ?? 'Incoming Call'}',
+    '${message.data['user_code'] ?? ''}  •  Tap to answer',
     const NotificationDetails(
       android: AndroidNotificationDetails(
         'incoming_calls',
@@ -37,8 +47,11 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
         fullScreenIntent: true,
         playSound: true,
         enableVibration: true,
+        ongoing: true,
+        autoCancel: false,
         icon: '@mipmap/ic_launcher',
         category: AndroidNotificationCategory.call,
+        visibility: AndroidNotificationVisibility.public,
       ),
     ),
   );
@@ -51,7 +64,7 @@ class FcmService {
   final _messaging = FirebaseMessaging.instance;
   final _localNotifications = FlutterLocalNotificationsPlugin();
 
-  // Incoming call channel — full screen intent
+  // Incoming call channel — full screen intent, max importance
   static const _callChannel = AndroidNotificationChannel(
     'incoming_calls',
     'Incoming Calls',
@@ -71,76 +84,70 @@ class FcmService {
     playSound: true,
   );
 
-  // Navigator key — needed to push IncomingCallScreen from background/terminated
-  static GlobalKey<NavigatorState>? navigatorKey;
-
   Future<void> init(WidgetRef ref) async {
-    // 1. Request permission
+    // 1. Request notification permission (Android 13+)
     await _messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
 
-    // 2. Foreground me FCM apni notification na dikhaaye —
-    // hum manually _showNotification() se dikhate hain (more control)
+    // 2. Disable FCM auto-display in foreground — we show our own notifications
     await _messaging.setForegroundNotificationPresentationOptions(
       alert: false,
       badge: true,
       sound: false,
     );
 
-    // 3. Create Android channels
+    // 3. Create Android notification channels
     final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(_callChannel);
     await androidPlugin?.createNotificationChannel(_msgChannel);
 
-    // 4. Init local notifications
+    // 4. Init flutter_local_notifications
     const initSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
     await _localNotifications.initialize(
       initSettings,
       onDidReceiveNotificationResponse: (details) {
-        // Tap on notification — handle navigation
         _onNotificationTap(details.payload);
       },
     );
 
-    // 5. Background handler
+    // 5. Register background handler (killed / background)
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
 
     // 6. Foreground message handler
     FirebaseMessaging.onMessage.listen((msg) => _handle(msg, ref));
 
-    // 7. App opened from notification (background → foreground)
+    // 7. App opened from notification (background → foreground tap)
     FirebaseMessaging.onMessageOpenedApp.listen((msg) => _handle(msg, ref));
 
-    // 8. App opened from terminated state via notification
+    // 8. App opened from terminated state via notification tap
     final initial = await _messaging.getInitialMessage();
-    if (initial != null) {
-      _handle(initial, ref);
-    }
+    if (initial != null) _handle(initial, ref);
 
-    // 9. Register FCM token
-    await _registerToken();
-    _messaging.onTokenRefresh.listen((_) => _registerToken());
+    // 9. Token refresh — only re-register if admin is logged in
+    _messaging.onTokenRefresh.listen((newToken) {
+      ref.read(authProvider.notifier).onFcmTokenRefresh(newToken);
+    });
+
+    // Note: initial registration is done in auth_provider.login()
+    // We do NOT register here unconditionally — that would allow
+    // a logged-out device to keep receiving notifications.
   }
 
-  Future<void> _registerToken() async {
-    try {
-      final token = await _messaging.getToken();
-      if (token != null) {
-        await AuthApi.instance.registerDevice(token);
-      }
-    } catch (_) {}
-  }
+  // ── Message dispatch ────────────────────────────────────────────────────────
 
   void _handle(RemoteMessage message, WidgetRef ref) {
-    final type = message.data['type'] as String?;
+    // Auth gate in foreground — if not logged in, ignore
+    final isAuth = ref.read(isAuthenticatedProvider);
+    if (!isAuth) return;
 
+    final type = message.data['type'] as String?;
     switch (type) {
       case 'new_message':
         ref.read(chatListProvider.notifier).fetch(silent: true);
@@ -157,7 +164,6 @@ class FcmService {
         );
 
       case 'incoming_call':
-        // Refresh provider — IncomingCallListener will show the screen
         ref.invalidate(incomingCallProvider);
         _showIncomingCallNotification(
           callerName: message.data['caller_name'] ?? 'Unknown',
@@ -169,7 +175,8 @@ class FcmService {
     }
   }
 
-  // Full-screen intent notification for incoming call (WhatsApp-style)
+  // ── Notifications ───────────────────────────────────────────────────────────
+
   void _showIncomingCallNotification({
     required String callerName,
     required String userCode,
@@ -191,7 +198,7 @@ class FcmService {
           autoCancel: false,
           icon: '@mipmap/ic_launcher',
           category: AndroidNotificationCategory.call,
-          visibility: NotificationVisibility.public, // show on lock screen
+          visibility: NotificationVisibility.public,
           additionalFlags: Int32List.fromList([
             0x00000080, // FLAG_TURN_SCREEN_ON
             0x00800000, // FLAG_SHOW_WHEN_LOCKED
@@ -243,13 +250,10 @@ class FcmService {
   }
 
   void _onNotificationTap(String? payload) {
-    // Handle notification tap — navigate to relevant screen
-    if (payload == 'incoming_call') {
-      // IncomingCallListener will handle this via provider
-    }
+    // IncomingCallListener watches incomingCallProvider — no extra navigation needed
   }
 
-  // Cancel the incoming call notification (call accepted/declined)
+  /// Cancel the ringing call notification (after accept or decline).
   void cancelCallNotification() {
     _localNotifications.cancel(999);
   }

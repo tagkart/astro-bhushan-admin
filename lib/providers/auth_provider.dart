@@ -50,11 +50,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> _restoreSession() async {
     final token = await _storage.read(key: AppConstants.keyToken);
     if (token == null) return;
-
-    final id = await _storage.read(key: AppConstants.keyAdminId);
-    final name = await _storage.read(key: AppConstants.keyAdminName);
+    final id    = await _storage.read(key: AppConstants.keyAdminId);
+    final name  = await _storage.read(key: AppConstants.keyAdminName);
     final email = await _storage.read(key: AppConstants.keyAdminEmail);
-
     if (id != null && name != null && email != null) {
       state = state.copyWith(
         token: token,
@@ -71,12 +69,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         password: password,
       );
       await _storage.write(key: AppConstants.keyToken, value: result.token);
-      await _storage.write(
-          key: AppConstants.keyAdminId, value: result.admin.id.toString());
-      await _storage.write(
-          key: AppConstants.keyAdminName, value: result.admin.name);
-      await _storage.write(
-          key: AppConstants.keyAdminEmail, value: result.admin.email);
+      await _storage.write(key: AppConstants.keyAdminId,    value: result.admin.id.toString());
+      await _storage.write(key: AppConstants.keyAdminName,  value: result.admin.name);
+      await _storage.write(key: AppConstants.keyAdminEmail, value: result.admin.email);
 
       state = state.copyWith(
         token: result.token,
@@ -84,35 +79,60 @@ class AuthNotifier extends StateNotifier<AuthState> {
         isLoading: false,
       );
 
-      // Register FCM device token right after login
-      try {
-        final fcmToken = await FirebaseMessaging.instance.getToken();
-        if (fcmToken != null) {
-          await AuthApi.instance.registerDevice(fcmToken);
-        }
-      } catch (_) {}
+      // Register FCM token so server can push calls/messages to this device.
+      await _registerFcmToken();
 
       return true;
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: _msg(e),
-      );
+      state = state.copyWith(isLoading: false, error: _msg(e));
       return false;
     }
   }
 
+  /// Logout: unregister FCM token FIRST so server stops pushing to this device,
+  /// then clear local credentials.
   Future<void> logout() async {
+    await _unregisterFcmToken();
     await _storage.deleteAll();
     state = const AuthState();
   }
 
-  Future<void> registerDevice(String fcmToken) async {
+  // ── FCM helpers ──────────────────────────────────────────────────────────────
+
+  /// Register the current FCM token with the backend.
+  /// Only runs when the user is authenticated.
+  Future<void> _registerFcmToken() async {
     try {
-      await AuthApi.instance.registerDevice(fcmToken);
-    } catch (_) {
-      // non-fatal — silent fail
-    }
+      final fcmToken = await FirebaseMessaging.instance.getToken();
+      if (fcmToken != null) {
+        await AuthApi.instance.registerDevice(fcmToken);
+        // Cache token so we can unregister it precisely on logout
+        await _storage.write(key: AppConstants.keyFcmToken, value: fcmToken);
+      }
+    } catch (_) {}
+  }
+
+  /// Unregister the cached FCM token from the backend.
+  /// Called before clearing credentials so the JWT is still valid for the API call.
+  Future<void> _unregisterFcmToken() async {
+    try {
+      final fcmToken = await _storage.read(key: AppConstants.keyFcmToken)
+          ?? await FirebaseMessaging.instance.getToken();
+      if (fcmToken != null) {
+        await AuthApi.instance.unregisterDevice(fcmToken);
+      }
+      // Delete local Firebase token so a fresh one is issued on next login
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {}
+  }
+
+  /// Called by FcmService when the token refreshes — only re-register if logged in.
+  Future<void> onFcmTokenRefresh(String newToken) async {
+    if (!state.isAuthenticated) return;
+    try {
+      await AuthApi.instance.registerDevice(newToken);
+      await _storage.write(key: AppConstants.keyFcmToken, value: newToken);
+    } catch (_) {}
   }
 
   String _msg(Object e) => e.toString();

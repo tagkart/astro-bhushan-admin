@@ -20,10 +20,24 @@ class AuthApi {
     );
   }
 
+  /// Register this device's FCM token so the server can push calls/messages.
+  /// Call after every login and on token refresh.
   Future<void> registerDevice(String fcmToken) async {
     await _client.post('/register_device.php', {
       'token': fcmToken,
       'platform': 'android',
     });
+  }
+
+  /// Unregister this device's FCM token on logout.
+  /// After this call the server will NOT push calls/messages to this device.
+  Future<void> unregisterDevice(String fcmToken) async {
+    try {
+      await _client.post('/unregister_device.php', {
+        'token': fcmToken,
+      });
+    } catch (_) {
+      // Best-effort — don't block logout if network fails
+    }
   }
 }

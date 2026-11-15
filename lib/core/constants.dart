@@ -12,10 +12,11 @@ class AppConstants {
   static const Duration incomingCallPollInterval = Duration(seconds: 4);
 
   // --- Secure storage keys ---
-  static const String keyToken = 'jwt_token';
-  static const String keyAdminId = 'admin_id';
-  static const String keyAdminName = 'admin_name';
+  static const String keyToken      = 'jwt_token';
+  static const String keyAdminId    = 'admin_id';
+  static const String keyAdminName  = 'admin_name';
   static const String keyAdminEmail = 'admin_email';
+  static const String keyFcmToken   = 'fcm_device_token';
 
   // --- FCM ---
   static const String fcmPlatform = 'android';
