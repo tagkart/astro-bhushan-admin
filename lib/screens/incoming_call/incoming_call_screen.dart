@@ -56,7 +56,15 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     try {
       await CallsApi.instance.declineCall(widget.request.requestId);
     } catch (_) {}
-    if (mounted) Navigator.pop(context);
+    FcmService.instance.cancelCallNotification();
+    if (mounted) {
+      // Pop back — if nothing below, go to home
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).pushNamedAndRemoveUntil('/', (r) => false);
+      }
+    }
   }
 
   @override
@@ -292,7 +300,11 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     try {
       await CallsApi.instance.endCall(widget.request.requestId);
     } catch (_) {}
-    if (mounted) Navigator.pop(context);
+    FcmService.instance.cancelCallNotification();
+    if (mounted) {
+      // Pop both ActiveCallScreen and IncomingCallScreen
+      Navigator.of(context).popUntil((route) => route.isFirst || route.settings.name == '/chats');
+    }
   }
 
   String _formatElapsed() {
