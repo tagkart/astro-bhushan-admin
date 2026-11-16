@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
@@ -22,47 +21,45 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
   if (jwtToken == null) return;
 
   if (type == 'incoming_call') {
-    // Show full-screen call UI via flutter_callkit_incoming
-    // This works in killed/background state — OS-level call notification
     await _showCallkitIncoming(message.data);
   }
 }
 
-/// Show WhatsApp-style full-screen incoming call notification
+/// Show WhatsApp-style full-screen incoming call notification.
+/// Uses flutter_callkit_incoming v3.1.6 API.
 Future<void> _showCallkitIncoming(Map<String, dynamic> data) async {
   final callerName = data['caller_name'] as String? ?? 'Unknown';
   final userCode   = data['user_code']   as String? ?? '';
   final requestId  = data['request_id']  as String? ?? '';
   final kind       = data['kind']        as String? ?? 'audio';
 
-  // Use request_id as call UUID for consistent identification
   final callUUID = requestId.isNotEmpty ? requestId : const Uuid().v4();
 
   final params = CallKitParams(
     id:          callUUID,
     nameCaller:  callerName,
     appName:     'Astro Bhushan',
-    avatar:      null,                    // no profile picture yet
+    avatar:      null,
     handle:      userCode,
-    type:        kind == 'video' ? 1 : 0, // 0=audio, 1=video
+    type:        kind == 'video' ? 1 : 0,   // 0 = audio, 1 = video
     textAccept:  'Accept',
     textDecline: 'Decline',
+    duration:    60000,                     // 60 s timeout
+    extra: <String, dynamic>{
+      'request_id':  requestId,
+      'caller_name': callerName,
+      'user_code':   userCode,
+      'kind':        kind,
+    },
+    headers: <String, dynamic>{'platform': 'android'},
     missedCallNotification: const NotificationParams(
       showNotification: true,
       isShowCallback:   false,
       subtitle:         'Missed call',
       callbackText:     'Call back',
     ),
-    duration: 60000, // 60s timeout
-    extra: {
-      'request_id':  requestId,
-      'caller_name': callerName,
-      'user_code':   userCode,
-      'kind':        kind,
-    },
-    headers: {'platform': 'android'},
     android: const AndroidParams(
-      isCustomNotification:                false,
+      isCustomNotification:                true,
       isShowLogo:                          false,
       ringtonePath:                        'system_ringtone_default',
       backgroundColor:                     '#8B0D1A',
@@ -88,8 +85,8 @@ class FcmService {
     'messages',
     'Messages',
     description: 'New chat message notifications',
-    importance: Importance.high,
-    playSound: true,
+    importance:  Importance.high,
+    playSound:   true,
   );
 
   Future<void> init(WidgetRef ref) async {
@@ -101,7 +98,7 @@ class FcmService {
       alert: false, badge: true, sound: false,
     );
 
-    // 3. Create message notification channel (call channel handled by callkit)
+    // 3. Create message notification channel
     final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
@@ -131,20 +128,23 @@ class FcmService {
     _messaging.onTokenRefresh.listen(
         (t) => ref.read(authProvider.notifier).onFcmTokenRefresh(t));
 
-    // 10. Listen for callkit events (Accept/Decline from notification)
+    // 10. Listen for callkit events (Accept / Decline from notification)
+    // flutter_callkit_incoming v2.5+ uses sealed CallEvent subclasses.
     FlutterCallkitIncoming.onEvent.listen((event) {
       _handleCallkitEvent(event, ref);
     });
   }
 
-  // ── Callkit event handler ──────────────────────────────────────────────────
+  // ── Callkit event handler ─────────────────────────────────────────────────
+  // flutter_callkit_incoming >= 2.5.0 replaced the old Event enum with
+  // sealed subclasses. We pattern-match with `is` — no Event.xxx references.
 
   void _handleCallkitEvent(CallEvent? event, WidgetRef ref) {
     if (event == null) return;
     debugPrint('[Callkit] event: ${event.eventName}');
 
     if (event is CallEventActionCallIncoming) {
-      // Call arrived — trigger poll so IncomingCallListener shows the screen
+      // Call arrived — invalidate provider so IncomingCallListener rebuilds
       ref.invalidate(incomingCallProvider);
 
     } else if (event is CallEventActionCallAccept) {
@@ -152,29 +152,30 @@ class FcmService {
       ref.invalidate(incomingCallProvider);
 
     } else if (event is CallEventActionCallDecline) {
-      // User tapped Decline — get request_id from extra and decline
+      // User tapped Decline — read request_id from extra and decline via API
       final extra = event.callKitParams.extra;
-      final reqId = int.tryParse(extra?['request_id']?.toString() ?? '0') ?? 0;
+      final reqId = int.tryParse(
+          extra?['request_id']?.toString() ?? '0') ?? 0;
       if (reqId > 0) {
         ref.read(incomingCallProvider.notifier).decline(reqId);
       }
 
     } else if (event is CallEventActionCallTimeout) {
-      // Call timed out (missed)
-      // CallEventActionCallTimeout only carries an id string, not full params
-      debugPrint('[Callkit] call timeout id: ${event.id}');
+      // Call timed out / missed — only carries a string id in this version
+      debugPrint('[Callkit] call timeout, id: ${event.id}');
 
     } else if (event is CallEventActionCallEnded) {
-      // Call ended
+      // Call ended externally
       final extra = event.callKitParams.extra;
-      final reqId = int.tryParse(extra?['request_id']?.toString() ?? '0') ?? 0;
+      final reqId = int.tryParse(
+          extra?['request_id']?.toString() ?? '0') ?? 0;
       if (reqId > 0) {
         ref.read(incomingCallProvider.notifier).endCall(reqId);
       }
     }
   }
 
-  // ── Message dispatch ────────────────────────────────────────────────────────
+  // ── Message dispatch ───────────────────────────────────────────────────────
 
   void _handle(RemoteMessage message, WidgetRef ref) {
     final isAuth = ref.read(isAuthenticatedProvider);
@@ -185,18 +186,18 @@ class FcmService {
       case 'new_message':
         ref.read(chatListProvider.notifier).fetch(silent: true);
         _showNotification(
-          id: 1,
-          title: message.notification?.title ??
-              message.data['sender_name'] ?? 'New Message',
-          body:  message.notification?.body ??
-              message.data['body'] ?? 'You have a new message',
+          id:        1,
+          title:     message.notification?.title
+                     ?? message.data['sender_name']
+                     ?? 'New Message',
+          body:      message.notification?.body
+                     ?? message.data['body']
+                     ?? 'You have a new message',
           channelId: _msgChannel.id,
         );
 
       case 'incoming_call':
-        // Show callkit full-screen UI
         _showCallkitIncoming(message.data).then((_) {
-          // Also trigger poll so IncomingCallListener shows IncomingCallScreen
           ref.invalidate(incomingCallProvider);
         });
 
@@ -205,10 +206,10 @@ class FcmService {
     }
   }
 
-  // ── Notifications (messages only) ──────────────────────────────────────────
+  // ── Local notification helper (messages only) ─────────────────────────────
 
   void _showNotification({
-    required int id,
+    required int    id,
     required String title,
     required String body,
     required String channelId,
@@ -219,28 +220,23 @@ class FcmService {
         android: AndroidNotificationDetails(
           channelId, 'Messages',
           importance: Importance.high,
-          priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
+          priority:   Priority.high,
+          icon:       '@mipmap/ic_launcher',
         ),
       ),
     );
   }
 
-  /// End the callkit UI (call was accepted/declined from app screen)
+  // ── Callkit lifecycle helpers ─────────────────────────────────────────────
+
   Future<void> endCallkitCall(String callUUID) async {
-    try {
-      await FlutterCallkitIncoming.endCall(callUUID);
-    } catch (_) {}
+    try { await FlutterCallkitIncoming.endCall(callUUID); } catch (_) {}
   }
 
-  /// End all active callkit calls
   Future<void> endAllCallkitCalls() async {
-    try {
-      await FlutterCallkitIncoming.endAllCalls();
-    } catch (_) {}
+    try { await FlutterCallkitIncoming.endAllCalls(); } catch (_) {}
   }
 
-  /// Cancel ringing notification (legacy compat)
   void cancelCallNotification() {
     _localNotifications.cancel(999);
     endAllCallkitCalls();
