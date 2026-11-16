@@ -280,6 +280,9 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
             ),
           ),
 
+          // ── End Chat banner ───────────────────────────────────
+          _EndChatBanner(onEndChat: _endChat),
+
           // ── Input bar ─────────────────────────────────────────────
           _MessageComposer(
             controller: _textCtrl,
@@ -362,48 +365,7 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
           ),
         ],
       ),
-      actions: [
-        // End Chat button
-        TextButton.icon(
-          onPressed: _endChat,
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-          icon: const Icon(Icons.stop_circle_outlined, size: 18),
-          label: const Text(
-            'End',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              fontFamily: 'Poppins',
-            ),
-          ),
-        ),
-        // Three dot menu
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert, color: Colors.white),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          onSelected: (v) {
-            if (v == 'end') _endChat();
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(
-              value: 'end',
-              child: Row(
-                children: [
-                  Icon(Icons.stop_circle_outlined,
-                      color: AppColors.danger, size: 18),
-                  SizedBox(width: 10),
-                  Text('End Chat Session',
-                      style: TextStyle(color: AppColors.danger)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ],
+      actions: const [],
     );
   }
 
@@ -1183,6 +1145,54 @@ class _AttachOption extends StatelessWidget {
           Text(label,
               style: AppTextStyles.bodySmall
                   .copyWith(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+// ── End Chat Banner ───────────────────────────────────────────────────────────
+
+class _EndChatBanner extends StatelessWidget {
+  final VoidCallback onEndChat;
+  const _EndChatBanner({required this.onEndChat});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 14, color: AppColors.textSecondary),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Chat session active',
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: onEndChat,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.danger,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Text(
+                'End Chat',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'Poppins',
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
