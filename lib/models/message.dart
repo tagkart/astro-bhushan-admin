@@ -40,7 +40,10 @@ class Message {
         _ => MessageType.text,
       },
       body: j['body']?.toString() ?? '',
-      attachmentUrl: _resolveUrl(j['attachment_url'] as String?),
+      // 'attachment_url' = admin API, 'attachment' = user/chat API — handle both
+      attachmentUrl: _resolveUrl(
+        j['attachment_url'] as String? ?? j['attachment'] as String?,
+      ),
       attachmentName: j['attachment_name'] as String?,
       callKind: j['call_kind'] as String?,
       time: DateTime.tryParse(j['time']?.toString() ?? '') ?? DateTime.now(),
