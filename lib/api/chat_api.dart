@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:dio/dio.dart';
 import 'api_client.dart';
 import '../models/chat.dart';
 import '../models/message.dart';
@@ -48,13 +49,18 @@ class ChatApi {
     String? caption,
   }) async {
     final formData = FormData.fromMap({
-      'action': 'upload',
-      'uid': userId,
-      if (caption != null) 'body': caption,
+      'action':     'upload',
+      'uid':        userId.toString(), // string in form-data
+      if (caption != null && caption.isNotEmpty) 'body': caption,
       'attachment': await MultipartFile.fromFile(filePath, filename: fileName),
     });
     final data = await _client.postMultipart('/messages.php', formData);
-    return Message.fromJson(data['message'] as Map<String, dynamic>);
+    // Server returns { ok: true, message: {...} }
+    final msgData = data['message'] as Map<String, dynamic>?;
+    if (msgData == null) {
+      throw ApiException('Server returned no message data');
+    }
+    return Message.fromJson(msgData);
   }
 
   Future<void> markRead(int userId) async {
