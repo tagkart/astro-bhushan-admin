@@ -60,7 +60,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         body: Column(
           children: [
             // ── Active call banner (shown when call is live) ───────────
-            if (callActive) const ActiveCallBanner(),
+            // SafeArea top only — so it respects status bar height
+            if (callActive)
+              SafeArea(
+                bottom: false,
+                child: const ActiveCallBanner(),
+              ),
 
             // ── Main screen content ────────────────────────────────────
             Expanded(child: _body),
