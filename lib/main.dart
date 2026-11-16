@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'core/app_theme.dart';
 import 'core/fcm_service.dart';
 import 'core/router.dart';
@@ -10,19 +11,16 @@ import 'widgets/no_internet_banner.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Portrait only
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Transparent status bar with light icons (AppBar is maroon)
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
   ));
 
-  // Firebase must be initialised before anything else
   await Firebase.initializeApp();
 
   runApp(const ProviderScope(child: AstroBhushanApp()));
@@ -40,7 +38,7 @@ class AstroBhushanApp extends ConsumerWidget {
       theme: AppTheme.light,
       routerConfig: router,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => _FcmInitializer(
+      builder: (context, child) => _AppInitializer(
         child: NoInternetBanner(
           child: child ?? const SizedBox.shrink(),
         ),
@@ -49,26 +47,44 @@ class AstroBhushanApp extends ConsumerWidget {
   }
 }
 
-/// Initialises FCM exactly once after the widget tree is live.
-class _FcmInitializer extends ConsumerStatefulWidget {
+/// Initialises FCM + requests all required permissions exactly once.
+class _AppInitializer extends ConsumerStatefulWidget {
   final Widget child;
-  const _FcmInitializer({required this.child});
+  const _AppInitializer({required this.child});
 
   @override
-  ConsumerState<_FcmInitializer> createState() => _FcmInitializerState();
+  ConsumerState<_AppInitializer> createState() => _AppInitializerState();
 }
 
-class _FcmInitializerState extends ConsumerState<_FcmInitializer> {
-  bool _fcmReady = false;
+class _AppInitializerState extends ConsumerState<_AppInitializer> {
+  bool _ready = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_fcmReady) {
-      _fcmReady = true;
-      // Fire-and-forget; FCM failure is non-fatal
-      FcmService.instance.init(ref).catchError((_) {});
+    if (!_ready) {
+      _ready = true;
+      _init();
     }
+  }
+
+  Future<void> _init() async {
+    // 1. Request all permissions upfront on first launch
+    await _requestPermissions();
+
+    // 2. Initialise FCM
+    FcmService.instance.init(ref).catchError((_) {});
+  }
+
+  /// Request all permissions the app needs — shown once on first install.
+  Future<void> _requestPermissions() async {
+    await [
+      Permission.microphone,        // Audio calls
+      Permission.camera,            // Chat image capture
+      Permission.photos,            // Chat image picker (Android 13+)
+      Permission.storage,           // File upload/download (Android < 13)
+      Permission.notification,      // FCM notifications (Android 13+)
+    ].request();
   }
 
   @override
