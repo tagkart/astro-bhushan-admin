@@ -176,6 +176,29 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
         state = state.copyWith(incoming: [], clearActive: true);
       }
     } catch (_) {}
+
+    // If in call — also check if user ended the call from their side
+    if (state.inCall && state.active != null) {
+      await _checkActiveCallStatus();
+    }
+  }
+
+  /// Poll call status when in call — detects user hang-up from web/app
+  Future<void> _checkActiveCallStatus() async {
+    try {
+      final req = state.active!;
+      // Check call_requests status for this request
+      final data = await CallsApi.instance.fetchCallStatus(req.requestId);
+      final status = data['status'] as String? ?? '';
+      // If user ended/declined — reset state
+      if (status == 'ended' || status == 'declined' || status == 'missed') {
+        state = state.copyWith(
+          inCall: false,
+          clearActive: true,
+          clearSession: true,
+        );
+      }
+    } catch (_) {}
   }
 
   Future<AgoraSession?> accept(int requestId) async {

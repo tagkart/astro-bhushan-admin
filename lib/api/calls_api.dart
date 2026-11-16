@@ -54,4 +54,13 @@ class CallsApi {
       'request_id': requestId,
     });
   }
+
+  /// Check status of a specific call_request — used to detect user hang-up
+  Future<Map<String, dynamic>> fetchCallStatus(int requestId) async {
+    final data = await _client.get(
+      '/calls_rtc.php',
+      queryParameters: {'action': 'call_status', 'request_id': requestId},
+    );
+    return data;
+  }
 }
