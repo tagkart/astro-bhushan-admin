@@ -286,17 +286,17 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
       await ZegoExpressEngine.instance.enableCamera(false);
 
       // ── Microphone & audio quality ─────────────────────────────────
-      // Explicitly enable mic (some Android devices need this)
-      await ZegoExpressEngine.instance.enableMicrophone(true);
       await ZegoExpressEngine.instance.muteMicrophone(false);
 
       // High quality audio — reduce compression artifacts
-      final audioConfig = ZegoAudioConfig.preset(
-        ZegoAudioConfigPreset.highQualityStereo,
+      final audioConfig = ZegoAudioConfig(
+        bitrate: 128,
+        channel: ZegoAudioChannel.stereo,
+        codecID: ZegoAudioCodecID.normal2,
       );
       await ZegoExpressEngine.instance.setAudioConfig(audioConfig);
 
-      // Noise suppression + echo cancellation
+      // Noise suppression + echo cancellation + auto gain
       await ZegoExpressEngine.instance.enableAEC(true);
       await ZegoExpressEngine.instance.enableAGC(true);
       await ZegoExpressEngine.instance.enableANS(true);

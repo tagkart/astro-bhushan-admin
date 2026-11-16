@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:dio/dio.dart';
 import 'api_client.dart';
+import '../core/exceptions.dart';
 import '../models/chat.dart';
 import '../models/message.dart';
 
