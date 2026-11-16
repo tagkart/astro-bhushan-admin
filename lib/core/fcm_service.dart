@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,10 +9,7 @@ import '../providers/chat_provider.dart';
 import '../providers/calls_provider.dart';
 import 'constants.dart';
 
-/// MethodChannel to communicate with native Android CallForegroundService.
-const _callMethodChannel = MethodChannel('com.astrobhushan.admin/call');
-
-// ── Background handler — MUST be top-level ───────────────────────────────────
+// ── Background handler ────────────────────────────────────────────────────────
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
   final type = message.data['type'] as String?;
@@ -23,38 +19,18 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
   final jwtToken = await storage.read(key: AppConstants.keyToken);
   if (jwtToken == null) return;
 
-  if (type == 'incoming_call') {
-    // Start the native foreground service — this shows CallStyle notification
-    // and plays ringtone over lock screen (Android 12/14+ compatible)
-    try {
-      await _callMethodChannel.invokeMethod('startCallService', {
-        'caller_name': message.data['caller_name'] ?? '',
-        'user_code':   message.data['user_code']   ?? '',
-        'request_id':  message.data['request_id']  ?? '',
-        'channel':     message.data['channel']     ?? '',
-        'kind':        message.data['kind']        ?? 'audio',
-      });
-    } catch (_) {
-      // MethodChannel not available in background isolate on some devices
-      // Fall back to flutter_local_notifications fullScreenIntent
-      _showFallbackCallNotification(message.data);
-    }
-  }
-}
+  if (type != 'incoming_call') return;
 
-/// Fallback when MethodChannel is unavailable (truly killed state).
-void _showFallbackCallNotification(Map<String, dynamic> data) async {
   final plugin = FlutterLocalNotificationsPlugin();
-  const initSettings = InitializationSettings(
+  await plugin.initialize(const InitializationSettings(
     android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-  );
-  await plugin.initialize(initSettings);
+  ));
 
   await plugin.show(
     999,
-    '📞 ${data['caller_name'] ?? 'Incoming Call'}',
-    '${data['user_code'] ?? ''}  •  Tap to answer',
-    const NotificationDetails(
+    '📞 ${message.data['caller_name'] ?? 'Incoming Call'}',
+    '${message.data['user_code'] ?? ''}  •  Tap to answer',
+    NotificationDetails(
       android: AndroidNotificationDetails(
         'incoming_calls',
         'Incoming Calls',
@@ -63,11 +39,16 @@ void _showFallbackCallNotification(Map<String, dynamic> data) async {
         fullScreenIntent: true,
         playSound: true,
         enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 500, 300, 500, 300, 500]),
         ongoing: true,
         autoCancel: false,
         icon: '@mipmap/ic_launcher',
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
+        additionalFlags: Int32List.fromList([
+          0x00000080, // FLAG_TURN_SCREEN_ON
+          0x00800000, // FLAG_SHOW_WHEN_LOCKED
+        ]),
       ),
     ),
   );
@@ -77,20 +58,22 @@ class FcmService {
   FcmService._();
   static final FcmService instance = FcmService._();
 
-  final _messaging       = FirebaseMessaging.instance;
+  final _messaging          = FirebaseMessaging.instance;
   final _localNotifications = FlutterLocalNotificationsPlugin();
 
   static const _callChannel = AndroidNotificationChannel(
-    'incoming_calls', 'Incoming Calls',
+    'incoming_calls',
+    'Incoming Calls',
     description: 'Incoming audio call notifications',
     importance: Importance.max,
-    playSound: false, // ringtone managed by CallForegroundService
-    enableVibration: false,
+    playSound: true,
+    enableVibration: true,
     showBadge: true,
   );
 
   static const _msgChannel = AndroidNotificationChannel(
-    'messages', 'Messages',
+    'messages',
+    'Messages',
     description: 'New chat message notifications',
     importance: Importance.high,
     playSound: true,
@@ -107,7 +90,8 @@ class FcmService {
 
     // 3. Create Android notification channels
     final androidPlugin = _localNotifications
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(_callChannel);
     await androidPlugin?.createNotificationChannel(_msgChannel);
 
@@ -116,13 +100,12 @@ class FcmService {
       const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
-      onDidReceiveNotificationResponse: _onNotificationTap,
     );
 
-    // 5. Background handler
+    // 5. Background handler (killed/background state)
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
 
-    // 6. Foreground message handler
+    // 6. Foreground handler
     FirebaseMessaging.onMessage.listen((msg) => _handle(msg, ref));
 
     // 7. App opened from notification tap
@@ -133,24 +116,11 @@ class FcmService {
     if (initial != null) _handle(initial, ref);
 
     // 9. Token refresh
-    _messaging.onTokenRefresh.listen((t) => ref.read(authProvider.notifier).onFcmTokenRefresh(t));
-
-    // 10. Listen for MethodChannel events from native (Accept/Decline button taps)
-    _callMethodChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onCallAction') {
-        final data = Map<String, dynamic>.from(call.arguments as Map);
-        _handleNativeCallAction(data, ref);
-      }
-    });
-
-    // 11. Check pending action (tapped while app was background)
-    _checkPendingCallAction(ref);
-
-    // 12. Request USE_FULL_SCREEN_INTENT on Android 14+
-    _ensureFullScreenIntentPermission();
+    _messaging.onTokenRefresh.listen(
+        (t) => ref.read(authProvider.notifier).onFcmTokenRefresh(t));
   }
 
-  // ── Foreground dispatch ────────────────────────────────────────────────────
+  // ── Message dispatch ────────────────────────────────────────────────────────
 
   void _handle(RemoteMessage message, WidgetRef ref) {
     final isAuth = ref.read(isAuthenticatedProvider);
@@ -162,72 +132,66 @@ class FcmService {
         ref.read(chatListProvider.notifier).fetch(silent: true);
         _showNotification(
           id: 1,
-          title: message.notification?.title ?? message.data['sender_name'] ?? 'New Message',
-          body:  message.notification?.body  ?? message.data['body'] ?? 'You have a new message',
+          title: message.notification?.title ??
+              message.data['sender_name'] ?? 'New Message',
+          body:  message.notification?.body ??
+              message.data['body'] ?? 'You have a new message',
           channelId: _msgChannel.id,
-          payload: 'new_message',
         );
 
       case 'incoming_call':
+        // Trigger immediate poll — IncomingCallListener will show the screen
         ref.invalidate(incomingCallProvider);
-        // Start native foreground service for ringtone + CallStyle notification
-        _startCallService(message.data);
+        // Show notification with vibration
+        _showIncomingCallNotification(
+          callerName: message.data['caller_name'] ?? 'Unknown',
+          userCode:   message.data['user_code']   ?? '',
+        );
 
       default:
         break;
     }
   }
 
-  void _startCallService(Map<String, dynamic> data) {
-    _callMethodChannel.invokeMethod('startCallService', {
-      'caller_name': data['caller_name'] ?? '',
-      'user_code':   data['user_code']   ?? '',
-      'request_id':  data['request_id']  ?? '',
-      'channel':     data['channel']     ?? '',
-      'kind':        data['kind']        ?? 'audio',
-    }).catchError((_) {
-      // Fall back to flutter_local_notifications if native fails
-      _showFallbackCallNotification(data);
-    });
+  // ── Notifications ───────────────────────────────────────────────────────────
+
+  void _showIncomingCallNotification({
+    required String callerName,
+    required String userCode,
+  }) {
+    _localNotifications.show(
+      999,
+      '📞 Incoming Audio Call',
+      '$callerName  $userCode',
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _callChannel.id,
+          'Incoming Calls',
+          importance: Importance.max,
+          priority: Priority.max,
+          fullScreenIntent: true,
+          playSound: true,
+          enableVibration: true,
+          vibrationPattern: Int64List.fromList([0, 500, 300, 500, 300, 500]),
+          ongoing: true,
+          autoCancel: false,
+          icon: '@mipmap/ic_launcher',
+          category: AndroidNotificationCategory.call,
+          visibility: NotificationVisibility.public,
+          additionalFlags: Int32List.fromList([
+            0x00000080, // FLAG_TURN_SCREEN_ON
+            0x00800000, // FLAG_SHOW_WHEN_LOCKED
+          ]),
+        ),
+      ),
+    );
   }
-
-  /// Called by IncomingCallScreen Accept/Decline to stop ringtone
-  void stopCallService() {
-    _callMethodChannel.invokeMethod('stopCallService').catchError((_) {});
-    cancelCallNotification();
-  }
-
-  // ── Native call action (notification button tap) ──────────────────────────
-
-  void _handleNativeCallAction(Map<String, dynamic> data, WidgetRef ref) {
-    final action    = data['action']     as String? ?? '';
-    final requestId = data['request_id'] as String? ?? '';
-    final intId     = int.tryParse(requestId) ?? 0;
-
-    if (action == 'decline' && intId > 0) {
-      ref.read(incomingCallProvider.notifier).decline(intId);
-    }
-    // 'accept' is handled by CallInvitationActivity → app opens → IncomingCallScreen shows
-    // The polling will pick up the active call and IncomingCallListener will push the screen
-    if (action == 'accept') {
-      ref.invalidate(incomingCallProvider);
-    }
-  }
-
-  Future<void> _checkPendingCallAction(WidgetRef ref) async {
-    try {
-      final result = await _callMethodChannel.invokeMethod<Map>('getPendingCallAction');
-      if (result != null) {
-        _handleNativeCallAction(Map<String, dynamic>.from(result), ref);
-      }
-    } catch (_) {}
-  }
-
-  // ── Notifications ──────────────────────────────────────────────────────────
 
   void _showNotification({
-    required int id, required String title, required String body,
-    required String channelId, String? payload,
+    required int id,
+    required String title,
+    required String body,
+    required String channelId,
   }) {
     _localNotifications.show(
       id, title, body,
@@ -235,33 +199,20 @@ class FcmService {
         android: AndroidNotificationDetails(
           channelId,
           channelId == _callChannel.id ? 'Incoming Calls' : 'Messages',
-          importance: channelId == _callChannel.id ? Importance.max : Importance.high,
+          importance: channelId == _callChannel.id
+              ? Importance.max : Importance.high,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
         ),
       ),
-      payload: payload,
     );
   }
 
-  void _onNotificationTap(NotificationResponse details) {
-    // IncomingCallListener handles navigation via incomingCallProvider
-  }
-
+  /// Cancel ringing notification
   void cancelCallNotification() {
     _localNotifications.cancel(999);
   }
 
-  // ── Android 14+ USE_FULL_SCREEN_INTENT permission ─────────────────────────
-
-  Future<void> _ensureFullScreenIntentPermission() async {
-    try {
-      final granted = await _callMethodChannel
-          .invokeMethod<bool>('checkFullScreenIntentPermission') ?? true;
-      if (!granted) {
-        // Will prompt user to grant in Settings — non-blocking
-        await _callMethodChannel.invokeMethod('requestFullScreenIntentPermission');
-      }
-    } catch (_) {}
-  }
+  /// Alias used by incoming_call_screen
+  void stopCallService() => cancelCallNotification();
 }

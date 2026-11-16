@@ -5,21 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Full-screen incoming call (like WhatsApp / native phone) -->
+    <!-- Full-screen incoming call notification -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Lock screen + wake screen -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.CALL_PHONE" />
-    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
 
-    <!-- Ringtone -->
+    <!-- Vibration -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- ZEGOCLOUD audio -->
@@ -28,7 +22,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Camera / gallery for chat attachments -->
+    <!-- Camera / gallery -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -45,12 +39,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:usesCleartextTraffic="true">
 
-        <!-- ── Main Activity ──────────────────────────────────────────────── -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
@@ -65,45 +60,7 @@
             </intent-filter>
         </activity>
 
-        <!-- ── Incoming Call Activity (full-screen, over lock screen) ─────── -->
-        <!-- This is the Activity launched by fullScreenIntent from the service -->
-        <activity
-            android:name=".CallInvitationActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize"
-            android:excludeFromRecents="true">
-
-            <meta-data
-                android:name="io.flutter.embedding.android.NormalTheme"
-                android:resource="@style/NormalTheme" />
-        </activity>
-
-        <!-- ── Call Foreground Service ────────────────────────────────────── -->
-        <!-- FOREGROUND_SERVICE_TYPE_PHONE_CALL required for Android 14+ fullScreenIntent -->
-        <service
-            android:name=".CallForegroundService"
-            android:exported="false"
-            android:foregroundServiceType="phoneCall" />
-
-        <!-- ── Call Notification Action Receiver ─────────────────────────── -->
-        <!-- Handles Accept / Decline button taps from the notification shade -->
-        <receiver
-            android:name=".CallActionReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="ACCEPT_CALL" />
-                <action android:name="DECLINE_CALL" />
-                <action android:name="STOP_CALL" />
-            </intent-filter>
-        </receiver>
-
-        <!-- ── FCM ───────────────────────────────────────────────────────── -->
+        <!-- FCM -->
         <service
             android:name="com.google.firebase.messaging.FirebaseMessagingService"
             android:exported="false">
@@ -112,7 +69,7 @@
             </intent-filter>
         </service>
 
-        <!-- ── Flutter local notifications ───────────────────────────────── -->
+        <!-- Flutter local notifications -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false" />
