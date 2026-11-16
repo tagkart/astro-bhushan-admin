@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Network -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -72,7 +73,8 @@
         </activity>
 
         <!-- ── flutter_callkit_incoming: Incoming Call Activity ───────── -->
-        <!-- Shows full-screen call UI over lock screen -->
+        <!-- shows full-screen call UI over lock screen                    -->
+        <!-- tools:replace overrides plugin's conflicting attribute values -->
         <activity
             android:name="com.hiennv.flutter_callkit_incoming.CallkitIncomingActivity"
             android:exported="true"
@@ -80,7 +82,8 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:theme="@style/LaunchTheme" />
+            android:theme="@style/LaunchTheme"
+            tools:replace="android:launchMode,android:configChanges,android:theme" />
 
         <!-- ── flutter_callkit_incoming: Sound Player Service ─────────── -->
         <service
