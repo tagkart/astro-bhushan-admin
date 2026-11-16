@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,16 +29,18 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   @override
   void initState() {
     super.initState();
-    // Cancel the notification — UI is now showing
+    // Cancel any callkit UI since we're now showing our own screen
+    FcmService.instance.endAllCallkitCalls();
     FcmService.instance.cancelCallNotification();
-    // Start ringtone + vibration
+    // Start ringtone
     RingtoneService.instance.start();
   }
 
   Future<void> _accept() async {
     setState(() { _busy = true; _error = null; });
-    // Stop ringtone immediately on tap
     await RingtoneService.instance.stop();
+    // End callkit notification
+    FcmService.instance.endAllCallkitCalls();
     try {
       final session = await CallsApi.instance.acceptCall(widget.request.requestId);
       if (!mounted) return;
@@ -65,8 +68,8 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
   Future<void> _decline() async {
     setState(() { _busy = true; _error = null; });
-    // Stop ringtone immediately on tap
     await RingtoneService.instance.stop();
+    FcmService.instance.endAllCallkitCalls();
     try {
       await CallsApi.instance.declineCall(widget.request.requestId);
     } catch (_) {}

@@ -31,6 +31,12 @@ dependencies:
   # ZEGOCLOUD audio calls
   zego_express_engine: ^3.14.5
 
+  # WhatsApp-style full-screen incoming call UI (Android + iOS CallKit)
+  flutter_callkit_incoming: ^2.4.6
+
+  # UUID generation for call IDs
+  uuid: ^4.4.0
+
   # Runtime permissions (microphone, camera, storage)
   permission_handler: ^11.3.1
 
