@@ -11,11 +11,15 @@ workflows:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
           echo "flutter.sdk=$FLUTTER_ROOT" >> android/local.properties
 
-      - name: Force AGP 8.7.0 and Kotlin 2.0.21
-        # Codemagic's auto "Upgrading build.gradle" step rewrites android/build.gradle
-        # with an older AGP. We overwrite it back immediately after.
+      - name: Get Flutter packages
+        script: flutter pub get
+
+      - name: Force AGP 8.7.0 + Kotlin 2.0.21 + Gradle 8.7
+        # flutter pub get / Codemagic auto-upgrade rewrites android/build.gradle
+        # with AGP 8.5.0. We overwrite it back after pub get.
         script: |
-          cat > android/build.gradle << 'GRADLE'
+          # --- android/build.gradle ---
+          cat > android/build.gradle << 'ENDGRADLE'
           buildscript {
               ext.kotlin_version = "2.0.21"
               repositories {
@@ -44,28 +48,24 @@ workflows:
           tasks.register("clean", Delete) {
               delete rootProject.buildDir
           }
-          GRADLE
-          echo "=== android/build.gradle after force-write ==="
-          cat android/build.gradle
+          ENDGRADLE
 
-      - name: Set Gradle wrapper to 8.7
-        script: |
-          cat > android/gradle/wrapper/gradle-wrapper.properties << 'EOF'
+          # --- gradle-wrapper.properties ---
+          cat > android/gradle/wrapper/gradle-wrapper.properties << 'ENDWRAP'
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
           distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-all.zip
-          EOF
+          ENDWRAP
 
-      - name: Make gradlew executable
-        script: chmod +x android/gradlew
+          chmod +x android/gradlew
 
-      - name: Get Flutter packages
-        script: |
-          flutter pub get
-          echo "=== flutter_callkit_incoming resolved ==="
-          grep -A 4 "flutter_callkit_incoming:" pubspec.lock
+          echo "=== AGP version in build.gradle ==="
+          grep "com.android.tools.build:gradle" android/build.gradle
+
+          echo "=== Gradle wrapper ==="
+          cat android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Build APK
         script: flutter build apk --release
