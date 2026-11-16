@@ -36,8 +36,10 @@ class IncomingCallListener extends ConsumerWidget {
         );
       }
 
-      // Call ended / declined — pop if ringing screen is showing
+      // Call ended / declined — cancel notification + pop screen
       if (callJustEnded) {
+        // Cancel the ringing notification so it stops vibrating/ringing
+        FcmService.instance.cancelCallNotification();
         final nav = Navigator.of(context, rootNavigator: true);
         if (nav.canPop()) nav.pop();
       }
