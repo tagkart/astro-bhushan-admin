@@ -2,6 +2,9 @@ workflows:
   android-release:
     name: Android APK Build
     max_build_duration: 60
+    cache:
+      cache_paths:
+        - ~/.pub-cache
     environment:
       flutter: 3.22.3
       java: 17
@@ -25,7 +28,16 @@ workflows:
         script: chmod +x android/gradlew
 
       - name: Get Flutter packages
-        script: flutter pub get
+        script: |
+          # Remove any stale lock file so pub resolves fresh from pinned pubspec.yaml
+          rm -f pubspec.lock
+          flutter pub get
+          echo "=== flutter_callkit_incoming resolved ==="
+          grep -A 5 "flutter_callkit_incoming:" pubspec.lock
+
+      - name: Verify critical symbols compile
+        script: |
+          dart analyze lib/core/fcm_service.dart
 
       - name: Build APK
         script: flutter build apk --release
