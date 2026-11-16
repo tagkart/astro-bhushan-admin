@@ -288,18 +288,24 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
 
       await ZegoExpressEngine.instance.enableCamera(false);
 
-      // ── Audio quality settings ─────────────────────────────────────
-      await ZegoExpressEngine.instance.muteMicrophone(false);
+      // ── Audio profile — StandardQuality: 48 kbps mono ─────────────
+      // Keeps bitrate low enough for mobile data without choppiness.
+      // HighQuality (128 kbps) causes stuttering on weaker connections.
+      await ZegoExpressEngine.instance.setAudioConfig(
+        ZegoAudioConfig.preset(ZegoAudioConfigPreset.StandardQuality),
+      );
 
-      // Echo cancellation — critical when using speaker
+      // ── Audio processing ───────────────────────────────────────────
+      await ZegoExpressEngine.instance.muteMicrophone(false);
+      // Echo cancellation — prevents mic picking up earpiece/speaker
       await ZegoExpressEngine.instance.enableAEC(true);
-      // Auto gain control — keeps volume consistent
+      // Auto gain control — keeps volume level consistent
       await ZegoExpressEngine.instance.enableAGC(true);
       // Noise suppression — removes background noise
       await ZegoExpressEngine.instance.enableANS(true);
 
-      // Use EARPIECE by default — prevents mic picking up speaker audio
-      // User can switch to speaker via the button
+      // Use EARPIECE by default — prevents acoustic feedback loop
+      // User can switch to speaker via the button during the call
       await ZegoExpressEngine.instance.setAudioRouteToSpeaker(false);
       _speakerOn = false;
 
