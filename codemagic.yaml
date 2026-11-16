@@ -3,13 +3,50 @@ workflows:
     name: Android APK Build
     max_build_duration: 60
     environment:
-      flutter: stable   # always latest stable — avoids version-pinned cache issues
+      flutter: stable
       java: 17
     scripts:
       - name: Set local.properties
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
           echo "flutter.sdk=$FLUTTER_ROOT" >> android/local.properties
+
+      - name: Force AGP 8.7.0 and Kotlin 2.0.21
+        # Codemagic's auto "Upgrading build.gradle" step rewrites android/build.gradle
+        # with an older AGP. We overwrite it back immediately after.
+        script: |
+          cat > android/build.gradle << 'GRADLE'
+          buildscript {
+              ext.kotlin_version = "2.0.21"
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath "com.android.tools.build:gradle:8.7.0"
+                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+                  classpath "com.google.gms:google-services:4.4.1"
+              }
+          }
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.buildDir = "../build"
+          subprojects {
+              project.buildDir = "${rootProject.buildDir}/${project.name}"
+          }
+          subprojects {
+              project.evaluationDependsOn(":app")
+          }
+          tasks.register("clean", Delete) {
+              delete rootProject.buildDir
+          }
+          GRADLE
+          echo "=== android/build.gradle after force-write ==="
+          cat android/build.gradle
 
       - name: Set Gradle wrapper to 8.7
         script: |
@@ -23,9 +60,6 @@ workflows:
 
       - name: Make gradlew executable
         script: chmod +x android/gradlew
-
-      - name: Flutter version info
-        script: flutter --version
 
       - name: Get Flutter packages
         script: |
