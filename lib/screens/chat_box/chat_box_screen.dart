@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
@@ -11,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:dio/dio.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
+import '../../core/constants.dart';
 import '../../models/chat.dart';
 import '../../models/message.dart';
 import '../../providers/message_provider.dart';
@@ -161,10 +164,20 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
 
   Future<void> _openFile(String url, String name) async {
     try {
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/$name';
+      final dir  = await getTemporaryDirectory();
+      // Safe filename — replace special chars
+      final safe = name.replaceAll(RegExp(r'[^\w.\-]'), '_');
+      final path = '${dir.path}/$safe';
+
       if (!File(path).existsSync()) {
-        await Dio().download(url, path);
+        // Add auth header for files served from our server
+        final storage = const FlutterSecureStorage();
+        final token   = await storage.read(key: AppConstants.keyToken);
+        final dio = Dio();
+        if (token != null) {
+          dio.options.headers['Authorization'] = 'Bearer $token';
+        }
+        await dio.download(url, path);
       }
       await OpenFilex.open(path);
     } catch (e) {

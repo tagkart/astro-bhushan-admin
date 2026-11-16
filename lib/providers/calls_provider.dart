@@ -194,6 +194,11 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     }
   }
 
+  /// Called by IncomingCallScreen when accept API succeeds directly
+  void markInCall() {
+    state = state.copyWith(inCall: true, isConnecting: false);
+  }
+
   Future<void> decline(int requestId) async {
     try {
       await CallsApi.instance.declineCall(requestId);

@@ -36,6 +36,8 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     try {
       final session = await CallsApi.instance.acceptCall(widget.request.requestId);
       if (!mounted) return;
+      // Mark inCall = true in provider so ActiveCallBanner shows
+      ref.read(incomingCallProvider.notifier).markInCall();
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(

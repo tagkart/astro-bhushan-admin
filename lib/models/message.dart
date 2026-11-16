@@ -40,10 +40,20 @@ class Message {
         _ => MessageType.text,
       },
       body: j['body']?.toString() ?? '',
-      attachmentUrl: j['attachment_url'] as String?,
+      attachmentUrl: _resolveUrl(j['attachment_url'] as String?),
       attachmentName: j['attachment_name'] as String?,
       callKind: j['call_kind'] as String?,
       time: DateTime.tryParse(j['time']?.toString() ?? '') ?? DateTime.now(),
     );
   }
-}
+
+  /// Converts relative path to full URL.
+  /// e.g. /uploads/chat/file.pdf → https://astrobhushan.com/uploads/chat/file.pdf
+  static String? _resolveUrl(String? url) {
+    if (url == null || url.isEmpty) return null;
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    // Relative path — prepend site root (strip /api/admin from baseUrl)
+    const siteRoot = 'https://astrobhushan.com';
+    final path = url.startsWith('/') ? url : '/$url';
+    return '$siteRoot$path';
+  }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/app_colors.dart';
 import '../providers/calls_provider.dart';
+import '../widgets/active_call_banner.dart';
 import '../widgets/incoming_call_listener.dart';
 import 'chat_list/chat_list_screen.dart';
 import 'call_history/call_history_screen.dart';
@@ -42,25 +43,29 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   Widget get _body {
     switch (_currentTab) {
-      case 1:
-        return const CallHistoryScreen();
-      case 2:
-        return const SettingsScreen();
-      default:
-        return const ChatListScreen();
+      case 1:  return const CallHistoryScreen();
+      case 2:  return const SettingsScreen();
+      default: return const ChatListScreen();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Unread badge count from chat list
     final incomingState = ref.watch(incomingCallProvider);
-    final hasIncoming =
-        incomingState.active != null && !incomingState.inCall;
+    final hasIncoming   = incomingState.active != null && !incomingState.inCall;
+    final callActive    = incomingState.inCall;
 
     return IncomingCallListener(
       child: Scaffold(
-        body: _body,
+        body: Column(
+          children: [
+            // ── Active call banner (shown when call is live) ───────────
+            if (callActive) const ActiveCallBanner(),
+
+            // ── Main screen content ────────────────────────────────────
+            Expanded(child: _body),
+          ],
+        ),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _currentTab,
           onTap: _onTap,
@@ -77,11 +82,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   const Icon(Icons.phone_outlined),
                   if (hasIncoming)
                     Positioned(
-                      right: -4,
-                      top: -4,
+                      right: -4, top: -4,
                       child: Container(
-                        width: 10,
-                        height: 10,
+                        width: 10, height: 10,
                         decoration: const BoxDecoration(
                           color: AppColors.danger,
                           shape: BoxShape.circle,
