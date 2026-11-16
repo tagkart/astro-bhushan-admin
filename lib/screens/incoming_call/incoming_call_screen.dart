@@ -308,6 +308,8 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
       await ZegoExpressEngine.destroyEngine();
     } catch (_) {}
     try { await CallsApi.instance.endCall(widget.request.requestId); } catch (_) {}
+    // Reset provider so ActiveCallBanner disappears
+    ref.read(incomingCallProvider.notifier).endCall(widget.request.requestId);
     if (mounted) {
       Navigator.of(context).popUntil(
           (route) => route.isFirst || route.settings.name == '/chats');
@@ -326,6 +328,12 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
     ZegoExpressEngine.onRoomStreamUpdate = null;
     ZegoExpressEngine.onRoomStateUpdate  = null;
     ZegoExpressEngine.destroyEngine().catchError((_) {});
+    // Reset provider if it wasn't already reset by _end()
+    if (mounted) {
+      ref.read(incomingCallProvider.notifier).endCall(
+        widget.request.requestId,
+      );
+    }
     super.dispose();
   }
 

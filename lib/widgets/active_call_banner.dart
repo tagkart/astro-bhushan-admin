@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zego_express_engine/zego_express_engine.dart';
 import '../api/calls_api.dart';
 import '../core/app_colors.dart';
 import '../providers/calls_provider.dart';
@@ -52,7 +53,13 @@ class _ActiveCallBannerState extends ConsumerState<ActiveCallBanner> {
 
   Future<void> _end(int requestId) async {
     _timer?.cancel();
+    // Stop ZEGO if still connected
+    try {
+      await ZegoExpressEngine.instance.stopPublishingStream();
+      await ZegoExpressEngine.destroyEngine();
+    } catch (_) {}
     try { await CallsApi.instance.endCall(requestId); } catch (_) {}
+    // Reset provider — banner disappears, polling goes back to normal
     ref.read(incomingCallProvider.notifier).endCall(requestId);
   }
 
