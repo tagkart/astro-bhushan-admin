@@ -288,15 +288,23 @@ class _ActiveCallScreenState extends ConsumerState<ActiveCallScreen> {
 
       await ZegoExpressEngine.instance.enableCamera(false);
 
-      // ── Audio quality — unmute + AEC/AGC/ANS ──────────────────────
+      // ── Audio quality settings ─────────────────────────────────────
       await ZegoExpressEngine.instance.muteMicrophone(false);
+
+      // Echo cancellation — critical when using speaker
       await ZegoExpressEngine.instance.enableAEC(true);
+      // Auto gain control — keeps volume consistent
       await ZegoExpressEngine.instance.enableAGC(true);
+      // Noise suppression — removes background noise
       await ZegoExpressEngine.instance.enableANS(true);
+
+      // Use EARPIECE by default — prevents mic picking up speaker audio
+      // User can switch to speaker via the button
+      await ZegoExpressEngine.instance.setAudioRouteToSpeaker(false);
+      _speakerOn = false;
 
       await ZegoExpressEngine.instance.startPublishingStream(
           '${roomId}_admin_audio');
-      await ZegoExpressEngine.instance.setAudioRouteToSpeaker(_speakerOn);
 
       if (mounted) setState(() => _engineReady = true);
 
