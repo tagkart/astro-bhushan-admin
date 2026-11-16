@@ -61,15 +61,14 @@ Future<void> _showCallkitIncoming(Map<String, dynamic> data) async {
       'kind':        kind,
     },
     headers: {'platform': 'android'},
-    android: AndroidParams(
-      isCustomNotification: false,  // use system call style
-      isShowLogo:           false,
-      ringtonePath:         'system_ringtone_default',
-      backgroundColor:      '#8B0D1A',
-      backgroundUrl:        null,
-      actionColor:          '#4CAF50',
-      textColor:            '#FFFFFF',
-      isShowCallID:         false,
+    android: const AndroidParams(
+      isCustomNotification:                false,
+      isShowLogo:                          false,
+      ringtonePath:                        'system_ringtone_default',
+      backgroundColor:                     '#8B0D1A',
+      actionColor:                         '#4CAF50',
+      textColor:                           '#FFFFFF',
+      isShowCallID:                        false,
       incomingCallNotificationChannelName: 'Incoming Calls',
       missedCallNotificationChannelName:   'Missed Calls',
     ),
@@ -142,40 +141,36 @@ class FcmService {
 
   void _handleCallkitEvent(CallEvent? event, WidgetRef ref) {
     if (event == null) return;
-    debugPrint('[Callkit] event: ${event.event} body: ${event.body}');
+    debugPrint('[Callkit] event: ${event.eventName}');
 
-    switch (event.event) {
-      case Event.actionCallIncoming:
-        // Call arrived — trigger a poll so IncomingCallListener shows the screen
-        ref.invalidate(incomingCallProvider);
-        break;
+    if (event is CallEventActionCallIncoming) {
+      // Call arrived — trigger poll so IncomingCallListener shows the screen
+      ref.invalidate(incomingCallProvider);
 
-      case Event.actionCallAccept:
-        // User tapped Accept on the callkit notification
-        ref.invalidate(incomingCallProvider);
-        break;
+    } else if (event is CallEventActionCallAccept) {
+      // User tapped Accept on the callkit notification
+      ref.invalidate(incomingCallProvider);
 
-      case Event.actionCallDecline:
-        // User tapped Decline — get request_id from extra and decline
-        final extra  = event.body?['extra'] as Map?;
-        final reqId  = int.tryParse(extra?['request_id']?.toString() ?? '0') ?? 0;
-        if (reqId > 0) {
-          ref.read(incomingCallProvider.notifier).decline(reqId);
-        }
-        break;
+    } else if (event is CallEventActionCallDecline) {
+      // User tapped Decline — get request_id from extra and decline
+      final extra = event.callKitParams.extra;
+      final reqId = int.tryParse(extra?['request_id']?.toString() ?? '0') ?? 0;
+      if (reqId > 0) {
+        ref.read(incomingCallProvider.notifier).decline(reqId);
+      }
 
-      case Event.actionCallTimeout:
-      case Event.actionCallEnded:
-        // Call timed out or ended
-        final extra2 = event.body?['extra'] as Map?;
-        final reqId2 = int.tryParse(extra2?['request_id']?.toString() ?? '0') ?? 0;
-        if (reqId2 > 0) {
-          ref.read(incomingCallProvider.notifier).endCall(reqId2);
-        }
-        break;
+    } else if (event is CallEventActionCallTimeout) {
+      // Call timed out (missed)
+      // CallEventActionCallTimeout only carries an id string, not full params
+      debugPrint('[Callkit] call timeout id: ${event.id}');
 
-      default:
-        break;
+    } else if (event is CallEventActionCallEnded) {
+      // Call ended
+      final extra = event.callKitParams.extra;
+      final reqId = int.tryParse(extra?['request_id']?.toString() ?? '0') ?? 0;
+      if (reqId > 0) {
+        ref.read(incomingCallProvider.notifier).endCall(reqId);
+      }
     }
   }
 
