@@ -43,8 +43,6 @@ Future<void> _showCallkitIncoming(Map<String, dynamic> data) async {
     avatar:      null,
     handle:      userCode,
     type:        kind == 'video' ? 1 : 0,   // 0 = audio, 1 = video
-    textAccept:  'Accept',
-    textDecline: 'Decline',
     duration:    60000,                     // 60 s timeout
     extra: <String, dynamic>{
       'request_id':  requestId,
@@ -67,6 +65,8 @@ Future<void> _showCallkitIncoming(Map<String, dynamic> data) async {
       actionColor:                         '#4CAF50',
       textColor:                           '#FFFFFF',
       isShowCallID:                        false,
+      textAccept:                          'Accept',
+      textDecline:                         'Decline',
       incomingCallNotificationChannelName: 'Incoming Calls',
       missedCallNotificationChannelName:   'Missed Calls',
     ),
