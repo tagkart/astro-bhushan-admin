@@ -66,9 +66,10 @@ class _ActiveCallBannerState extends ConsumerState<ActiveCallBanner> {
   @override
   Widget build(BuildContext context) {
     final callState = ref.watch(incomingCallProvider);
-    if (!callState.inCall || callState.active == null) return const SizedBox.shrink();
+    if (!callState.inCall) return const SizedBox.shrink();
 
-    final req = callState.active!;
+    // Use active request or fallback empty
+    final req = callState.active;
 
     return Material(
       color: Colors.transparent,
@@ -101,7 +102,7 @@ class _ActiveCallBannerState extends ConsumerState<ActiveCallBanner> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    req.name,
+                    req?.name ?? 'On Call',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13,
@@ -162,7 +163,7 @@ class _ActiveCallBannerState extends ConsumerState<ActiveCallBanner> {
 
             // End call button
             GestureDetector(
-              onTap: () => _end(req.requestId),
+              onTap: () => _end(req?.requestId ?? 0),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
