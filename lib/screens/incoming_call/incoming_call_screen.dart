@@ -7,6 +7,7 @@ import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/constants.dart';
 import '../../core/fcm_service.dart';
+import '../../core/ringtone_service.dart';
 import '../../models/call_rtc.dart';
 import '../../providers/calls_provider.dart';
 
@@ -29,10 +30,14 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     super.initState();
     // Cancel the notification — UI is now showing
     FcmService.instance.cancelCallNotification();
+    // Start ringtone + vibration
+    RingtoneService.instance.start();
   }
 
   Future<void> _accept() async {
     setState(() { _busy = true; _error = null; });
+    // Stop ringtone immediately on tap
+    await RingtoneService.instance.stop();
     try {
       final session = await CallsApi.instance.acceptCall(widget.request.requestId);
       if (!mounted) return;
@@ -60,6 +65,8 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
   Future<void> _decline() async {
     setState(() { _busy = true; _error = null; });
+    // Stop ringtone immediately on tap
+    await RingtoneService.instance.stop();
     try {
       await CallsApi.instance.declineCall(widget.request.requestId);
     } catch (_) {}

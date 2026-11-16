@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/fcm_service.dart';
+import '../core/ringtone_service.dart';
 import '../providers/calls_provider.dart';
 import '../screens/incoming_call/incoming_call_screen.dart';
 
@@ -36,10 +37,10 @@ class IncomingCallListener extends ConsumerWidget {
         );
       }
 
-      // Call ended / declined — cancel notification + pop screen
+      // Call ended / declined — cancel notification + stop ringtone + pop screen
       if (callJustEnded) {
-        // Cancel the ringing notification so it stops vibrating/ringing
         FcmService.instance.cancelCallNotification();
+        RingtoneService.instance.stop();
         final nav = Navigator.of(context, rootNavigator: true);
         if (nav.canPop()) nav.pop();
       }
