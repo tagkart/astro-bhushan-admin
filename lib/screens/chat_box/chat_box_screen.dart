@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +17,7 @@ import '../../core/constants.dart';
 import '../../models/chat.dart';
 import '../../models/message.dart';
 import '../../providers/message_provider.dart';
-import '../../api/chat_api.dart';
+import '../../api/chat_api.dart' show ChatApi, ChatSession;
 import 'full_screen_image.dart';
 
 class ChatBoxScreen extends ConsumerStatefulWidget {
@@ -280,8 +280,13 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
             ),
           ),
 
-          // ── End Chat banner ───────────────────────────────────
-          _EndChatBanner(onEndChat: _endChat),
+          // ── Green chat-live bar (only while a chat session is active) ──
+          if (msgState.session != null && msgState.sessionSyncedAt != null)
+            _ChatLiveBar(
+              session: msgState.session!,
+              syncedAt: msgState.sessionSyncedAt!,
+              onEndChat: _endChat,
+            ),
 
           // ── Input bar ─────────────────────────────────────────────
           _MessageComposer(
@@ -1153,43 +1158,99 @@ class _AttachOption extends StatelessWidget {
 
 // ── End Chat Banner ───────────────────────────────────────────────────────────
 
-class _EndChatBanner extends StatelessWidget {
+class _ChatLiveBar extends StatefulWidget {
+  final ChatSession session;
+  final DateTime syncedAt;
   final VoidCallback onEndChat;
-  const _EndChatBanner({required this.onEndChat});
+  const _ChatLiveBar({
+    required this.session,
+    required this.syncedAt,
+    required this.onEndChat,
+  });
+
+  @override
+  State<_ChatLiveBar> createState() => _ChatLiveBarState();
+}
+
+class _ChatLiveBarState extends State<_ChatLiveBar> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(
+        const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _fmt(int secs) {
+    final m = (secs ~/ 60).toString().padLeft(2, '0');
+    final s = (secs % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Server elapsed at last sync + time passed locally since then
+    final elapsed = widget.session.elapsedSeconds +
+        DateTime.now().difference(widget.syncedAt).inSeconds;
+
+    const bold = TextStyle(
+        color: Colors.white,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        fontFamily: 'Poppins');
+    const normal = TextStyle(
+        color: Colors.white, fontSize: 11, fontFamily: 'Poppins');
+
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      width: double.infinity,
+      color: const Color(0xFF16A34A),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
-          const Icon(Icons.info_outline, size: 14, color: AppColors.textSecondary),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+                color: Colors.white, shape: BoxShape.circle),
+          ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(
-              'Chat session active',
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondary,
-              ),
+            child: Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Chat live · ', style: normal),
+                TextSpan(text: _fmt(elapsed), style: bold),
+                const TextSpan(text: ' · Charged ', style: normal),
+                TextSpan(
+                    text: '₹${widget.session.totalCharged.toStringAsFixed(2)}',
+                    style: bold),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           GestureDetector(
-            onTap: onEndChat,
+            onTap: widget.onEndChat,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.danger,
-                borderRadius: BorderRadius.circular(14),
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(6),
               ),
-              child: const Text(
-                'End Chat',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'Poppins',
-                ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.stop_circle_outlined,
+                      color: Colors.white, size: 13),
+                  SizedBox(width: 4),
+                  Text('End Chat', style: bold),
+                ],
               ),
             ),
           ),

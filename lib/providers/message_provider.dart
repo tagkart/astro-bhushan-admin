@@ -11,12 +11,16 @@ class MessageState {
   final bool isLoading;
   final bool isSending;
   final String? error;
+  final ChatSession? session; // active chat session (null = none)
+  final DateTime? sessionSyncedAt;
 
   const MessageState({
     this.messages = const [],
     this.isLoading = false,
     this.isSending = false,
     this.error,
+    this.session,
+    this.sessionSyncedAt,
   });
 
   int get lastId => messages.isEmpty ? 0 : messages.last.id;
@@ -27,12 +31,17 @@ class MessageState {
     bool? isSending,
     String? error,
     bool clearError = false,
+    ChatSession? session,
+    DateTime? sessionSyncedAt,
+    bool clearSession = false,
   }) =>
       MessageState(
         messages: messages ?? this.messages,
         isLoading: isLoading ?? this.isLoading,
         isSending: isSending ?? this.isSending,
         error: clearError ? null : (error ?? this.error),
+        session: clearSession ? null : (session ?? this.session),
+        sessionSyncedAt: clearSession ? null : (sessionSyncedAt ?? this.sessionSyncedAt),
       );
 }
 
@@ -49,8 +58,14 @@ class MessageNotifier extends StateNotifier<MessageState> {
   Future<void> _fetchInitial() async {
     state = state.copyWith(isLoading: true);
     try {
-      final msgs = await ChatApi.instance.fetchMessages(userId: userId);
-      state = state.copyWith(messages: msgs, isLoading: false);
+      final r = await ChatApi.instance.fetchMessagesWithSession(userId: userId);
+      state = state.copyWith(
+        messages: r.messages,
+        isLoading: false,
+        session: r.session,
+        sessionSyncedAt: DateTime.now(),
+        clearSession: r.session == null,
+      );
       _markRead();
       _startPolling();
     } catch (e) {
@@ -64,16 +79,18 @@ class MessageNotifier extends StateNotifier<MessageState> {
 
   Future<void> _poll() async {
     try {
-      final newMsgs = await ChatApi.instance.fetchMessages(
+      final r = await ChatApi.instance.fetchMessagesWithSession(
         userId: userId,
         since: state.lastId,
       );
-      if (newMsgs.isNotEmpty) {
-        state = state.copyWith(
-          messages: [...state.messages, ...newMsgs],
-        );
-        _markRead();
-      }
+      final newMsgs = r.messages;
+      state = state.copyWith(
+        messages: newMsgs.isNotEmpty ? [...state.messages, ...newMsgs] : null,
+        session: r.session,
+        sessionSyncedAt: DateTime.now(),
+        clearSession: r.session == null,
+      );
+      if (newMsgs.isNotEmpty) _markRead();
     } catch (_) {
       // silent poll failure
     }
