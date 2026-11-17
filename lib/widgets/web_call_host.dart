@@ -41,8 +41,11 @@ class WebCallHost extends ConsumerWidget {
             ),
           ),
         // App UI on top: the WebView stays attached (so it keeps running)
-        // but is never seen.
-        child,
+        // but is never seen. The key keeps the app's Navigator in place when
+        // the WebView is added / removed above it; without it Flutter would
+        // match children by position and rebuild the whole app UI (losing the
+        // call screen and banner state) every time a call starts or ends.
+        KeyedSubtree(key: const ValueKey('app-root'), child: child),
       ],
     );
   }
