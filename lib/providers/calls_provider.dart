@@ -167,17 +167,8 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
   }
 
   Future<void> _pollIncoming() async {
-    try {
-      final calls = await CallsApi.instance.fetchIncoming();
-      // Only update ringing if no active call already
-      if (!state.inCall && calls.isNotEmpty) {
-        state = state.copyWith(incoming: calls, active: calls.first);
-      } else if (calls.isEmpty && !state.inCall) {
-        state = state.copyWith(incoming: [], clearActive: true);
-      }
-    } catch (_) {}
-
-    // If in call — also check if user ended the call from their side
+    // Only check status if already in an active call (detect remote hang-up)
+    // Do NOT show IncomingCallScreen from polling — callkit handles incoming UI
     if (state.inCall && state.active != null) {
       await _checkActiveCallStatus();
     }
@@ -215,6 +206,20 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
       state = state.copyWith(isConnecting: false, error: e.toString());
       return null;
     }
+  }
+
+  /// Called by callkit Accept event — sets active call so Flutter screen shows
+  void setIncomingFromCallkit(
+      int requestId, String name, String userCode, String kind) {
+    final req = IncomingCallRequest(
+      requestId: requestId,
+      name:      name,
+      userCode:  userCode,
+      kind:      kind,
+      channel:   '',
+      userId:    0,
+    );
+    state = state.copyWith(incoming: [req], active: req);
   }
 
   /// Called by IncomingCallScreen when accept API succeeds directly

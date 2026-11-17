@@ -145,12 +145,22 @@ class FcmService {
     debugPrint('[Callkit] event: ${event.eventName}');
 
     if (event is CallEventActionCallIncoming) {
-      // Call arrived — invalidate provider so IncomingCallListener rebuilds
-      ref.invalidate(incomingCallProvider);
+      // Callkit notification shown — do NOT trigger Flutter screen here
+      // Flutter IncomingCallScreen only shows when user taps Accept
+      debugPrint('[Callkit] incoming call shown by callkit');
 
     } else if (event is CallEventActionCallAccept) {
-      // User tapped Accept on the callkit notification
-      ref.invalidate(incomingCallProvider);
+      // User tapped Accept on the callkit notification — now show Flutter screen
+      final extra = event.callKitParams.extra;
+      final reqId  = int.tryParse(extra?['request_id']?.toString()  ?? '0') ?? 0;
+      final name   = extra?['caller_name']?.toString() ?? '';
+      final code   = extra?['user_code']?.toString()   ?? '';
+      final kind   = extra?['kind']?.toString()        ?? 'audio';
+      if (reqId > 0) {
+        ref.read(incomingCallProvider.notifier).setIncomingFromCallkit(
+          reqId, name, code, kind,
+        );
+      }
 
     } else if (event is CallEventActionCallDecline) {
       // User tapped Decline — read request_id from extra and decline via API
