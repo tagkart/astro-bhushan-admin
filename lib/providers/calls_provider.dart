@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import '../api/calls_api.dart';
+import '../core/call_engine.dart';
 import '../core/call_session_service.dart';
+import '../core/web_call_bridge.dart';
 import '../core/constants.dart';
 import '../models/call.dart';
 import '../models/call_rtc.dart';
@@ -132,6 +134,7 @@ class IncomingCallState {
   final bool muted;
   final bool speakerOn;
   final String? error;
+  final bool useWeb;                 // audio runs in the hidden WebView
 
   const IncomingCallState({
     this.active,
@@ -143,6 +146,7 @@ class IncomingCallState {
     this.muted = false,
     this.speakerOn = false,
     this.error,
+    this.useWeb = false,
   });
 
   /// True while a call is connecting or live.
@@ -166,6 +170,7 @@ class IncomingCallState {
         muted: muted ?? this.muted,
         speakerOn: speakerOn ?? this.speakerOn,
         error: error,
+        useWeb: useWeb,
       );
 }
 
@@ -178,6 +183,7 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
 
   final _zego = CallSessionService.instance;
   Timer? _timer;
+  Timer? _webTimeout;
   bool _ending = false;
 
   /// Admin tapped Accept on the callkit screen (or a cold start found an
@@ -221,6 +227,27 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
       try { await CallsApi.instance.endCall(requestId); } catch (_) {}
       return;
     }
+    // Web engine: the hidden WebView (WebCallHost) joins the room itself.
+    if (await CallEnginePref.load() == CallEngine.web) {
+      if (!mounted || state.active?.requestId != requestId) {
+        try { await CallsApi.instance.endCall(requestId); } catch (_) {}
+        return;
+      }
+      state = IncomingCallState(
+        active: req,
+        callkitId: callkitId,
+        isConnecting: true,
+        session: session,
+        useWeb: true,
+      );
+      _webTimeout?.cancel();
+      _webTimeout = Timer(const Duration(seconds: 30), () {
+        if (state.active?.requestId == requestId && state.isConnecting) {
+          onWebFailed(requestId, 'Call connect timed out');
+        }
+      });
+      return;
+    }
     state = state.copyWith(session: session);
 
     // 2. Join the ZEGO room
@@ -254,8 +281,18 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     if (req == null || _ending) return;
     _ending = true;
     final callkitId = state.callkitId;
+    final wasWeb = state.useWeb;
+    _webTimeout?.cancel();
+    if (wasWeb) {
+      // Log out of the room before the WebView is unmounted
+      await WebCallBridge.instance.end();
+    }
     state = const IncomingCallState(); // banner + call screen go away now
-    await _zego.disconnect();
+    if (wasWeb) {
+      await NativeAudio.endCall();
+    } else {
+      await _zego.disconnect();
+    }
     try { await CallsApi.instance.endCall(req.requestId); } catch (_) {}
     if (callkitId != null) await _endCallkit(callkitId);
     _ending = false;
@@ -279,13 +316,49 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
   Future<void> toggleMute() async {
     final muted = !state.muted;
     state = state.copyWith(muted: muted);
-    await _zego.setMuted(muted);
+    if (state.useWeb) {
+      await WebCallBridge.instance.setMute(muted);
+    } else {
+      await _zego.setMuted(muted);
+    }
   }
 
   Future<void> toggleSpeaker() async {
     final on = !state.speakerOn;
     state = state.copyWith(speakerOn: on);
-    await _zego.setSpeaker(on);
+    if (state.useWeb) {
+      await NativeAudio.setSpeaker(on);
+    } else {
+      await _zego.setSpeaker(on);
+    }
+  }
+
+  /// WebView joined the ZEGO room and audio is flowing.
+  Future<void> onWebConnected(int requestId) async {
+    if (state.active?.requestId != requestId || !state.isConnecting) return;
+    _webTimeout?.cancel();
+    final callkitId = state.callkitId;
+    state = state.copyWith(
+        isConnecting: false, inCall: true, connectedAt: DateTime.now());
+    await NativeAudio.startCall();
+    if (callkitId != null) {
+      try { await FlutterCallkitIncoming.setCallConnected(callkitId); } catch (_) {}
+    }
+  }
+
+  /// WebView could not join (page error, ZEGO error, timeout).
+  Future<void> onWebFailed(int requestId, String msg) async {
+    if (state.active?.requestId != requestId || _ending) return;
+    _ending = true;
+    _webTimeout?.cancel();
+    final callkitId = state.callkitId;
+    state = const IncomingCallState();
+    try { await WebCallBridge.instance.end(); } catch (_) {}
+    await NativeAudio.endCall();
+    try { await CallsApi.instance.endCall(requestId); } catch (_) {}
+    if (callkitId != null) await _endCallkit(callkitId);
+    _ending = false;
+    if (mounted) state = IncomingCallState(error: 'Call connect failed: $msg');
   }
 
   void clearError() {
@@ -323,6 +396,7 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
   @override
   void dispose() {
     _timer?.cancel();
+    _webTimeout?.cancel();
     super.dispose();
   }
 }

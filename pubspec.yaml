@@ -34,6 +34,12 @@ dependencies:
   # WhatsApp-style full-screen incoming call UI (Android + iOS CallKit)
   flutter_callkit_incoming: 3.1.6
 
+  # Hidden WebView that runs the call audio with the website's ZEGO web code.
+  # Exact pins: 4.10.0 is the last webview_flutter for Flutter 3.24 / Dart 3.5,
+  # 4.3.2 the last webview_flutter_android for Dart 3.5.
+  webview_flutter: 4.10.0
+  webview_flutter_android: 4.3.2
+
   # UUID generation for call IDs
   uuid: ^4.4.0
 

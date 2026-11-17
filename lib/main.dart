@@ -9,6 +9,7 @@ import 'core/app_theme.dart';
 import 'core/fcm_service.dart';
 import 'core/router.dart';
 import 'widgets/no_internet_banner.dart';
+import 'widgets/web_call_host.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,8 +42,10 @@ class AstroBhushanApp extends ConsumerWidget {
       routerConfig: router,
       debugShowCheckedModeBanner: false,
       builder: (context, child) => _AppInitializer(
-        child: NoInternetBanner(
-          child: child ?? const SizedBox.shrink(),
+        child: WebCallHost(
+          child: NoInternetBanner(
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );

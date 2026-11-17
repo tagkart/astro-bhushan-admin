@@ -6,6 +6,9 @@ class AppConstants {
   // For LAN testing, comment the line above and uncomment below:
   // static const String baseUrl = 'http://192.168.1.100/astrobhusan/api/admin';
 
+  // Page the hidden WebView loads to run the ZEGO web call engine
+  static const String webCallPageUrl = 'https://astrobhushan.com/app_call.html';
+
   // --- Polling intervals ---
   static const Duration chatListPollInterval = Duration(seconds: 10);
   static const Duration messagePollInterval = Duration(seconds: 4);

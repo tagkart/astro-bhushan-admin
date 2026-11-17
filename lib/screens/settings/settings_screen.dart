@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
 import '../../core/call_audio_settings.dart';
+import '../../core/call_engine.dart';
 import '../../core/call_session_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -349,6 +350,12 @@ class _CallAudioCard extends StatefulWidget {
 class _CallAudioCardState extends State<_CallAudioCard> {
   CallAudioSettings? _s;
   bool _saving = false;
+  CallEngine _engine = CallEngine.web;
+
+  static const _engineLabels = {
+    CallEngine.web: 'Web (recommended)',
+    CallEngine.native: 'App (native)',
+  };
 
   static const _levelLabels = {
     AudioLevel.auto: 'Auto (recommended)',
@@ -366,6 +373,9 @@ class _CallAudioCardState extends State<_CallAudioCard> {
   @override
   void initState() {
     super.initState();
+    CallEnginePref.load().then((e) {
+      if (mounted) setState(() => _engine = e);
+    });
     CallAudioSettings.load().then((s) {
       if (mounted) setState(() => _s = s);
     });
@@ -445,6 +455,19 @@ class _CallAudioCardState extends State<_CallAudioCard> {
                         .copyWith(color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 18),
+                  _dropdown<CallEngine>(
+                    label: 'Call system',
+                    hint: 'Web = same audio engine as the website (clearer). '
+                        'App = native engine. Applies from the next call. '
+                        'The options below apply only to App.',
+                    value: _engine,
+                    items: _engineLabels,
+                    onChanged: (v) {
+                      setState(() => _engine = v);
+                      CallEnginePref.save(v);
+                    },
+                  ),
+                  const SizedBox(height: 16),
                   _dropdown<AudioLevel>(
                     label: 'Echo cancel (AEC)',
                     hint: 'Removes your own voice coming back from the speaker.',
