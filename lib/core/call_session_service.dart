@@ -77,9 +77,10 @@ class CallSessionService {
     // 48 kbps mono: clear voice without choking weak mobile connections
     await z.setAudioConfig(
         ZegoAudioConfig.preset(ZegoAudioConfigPreset.StandardQuality));
-    await z.enableAEC(true);
-    await z.enableAGC(true);
-    await z.enableANS(true);
+    // Echo cancel / gain / noise suppression are left to the SDK on purpose.
+    // The StandardVoiceCall scenario already picks voice-call settings, and
+    // calling enableAEC(true) by hand switches echo cancel to Aggressive mode,
+    // which ZEGO documents as "may significantly affect audio quality".
     await z.muteMicrophone(false);
     // Earpiece by default: speaker output leaking into the mic made audio fuzzy
     await z.setAudioRouteToSpeaker(false);
