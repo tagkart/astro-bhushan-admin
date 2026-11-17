@@ -150,14 +150,15 @@ class FcmService {
       debugPrint('[Callkit] incoming call shown by callkit');
 
     } else if (event is CallEventActionCallAccept) {
-      // User tapped Accept on the callkit notification — now show Flutter screen
+      // User tapped Accept on the callkit notification
+      // Call accept API directly — this gets ZEGO token so call can connect
       final extra = event.callKitParams.extra;
       final reqId  = int.tryParse(extra?['request_id']?.toString()  ?? '0') ?? 0;
       final name   = extra?['caller_name']?.toString() ?? '';
       final code   = extra?['user_code']?.toString()   ?? '';
       final kind   = extra?['kind']?.toString()        ?? 'audio';
       if (reqId > 0) {
-        ref.read(incomingCallProvider.notifier).setIncomingFromCallkit(
+        ref.read(incomingCallProvider.notifier).acceptFromCallkit(
           reqId, name, code, kind,
         );
       }

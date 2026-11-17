@@ -4,10 +4,9 @@ import '../core/fcm_service.dart';
 import '../core/ringtone_service.dart';
 import '../providers/calls_provider.dart';
 import '../screens/incoming_call/incoming_call_screen.dart';
+// ActiveCallScreen is defined in the same file as IncomingCallScreen
 
 /// Wraps the app shell and watches for incoming calls.
-/// Pushes IncomingCallScreen when a call arrives — works from foreground,
-/// background, and terminated state (via FCM fullScreenIntent).
 class IncomingCallListener extends ConsumerWidget {
   final Widget child;
   const IncomingCallListener({super.key, required this.child});
@@ -15,30 +14,44 @@ class IncomingCallListener extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen<IncomingCallState>(incomingCallProvider, (prev, next) {
-      final hadActive = prev?.active != null;
-      final hasActive = next.active != null;
-      final callJustEnded = hadActive && !hasActive && !next.inCall;
+      final hadActive  = prev?.active  != null;
+      final hasActive  = next.active   != null;
+      final wasInCall  = prev?.inCall  ?? false;
+      final nowInCall  = next.inCall;
 
-      // New call arrived — show ringing screen
-      if (!hadActive && hasActive && !next.inCall) {
-        // Cancel the notification (we're showing UI now)
+      // ── Callkit Accept path ──────────────────────────────────────────
+      // acceptFromCallkit() sets inCall=true + session when API succeeds.
+      // Push ActiveCallScreen directly — bypass IncomingCallScreen.
+      if (!wasInCall && nowInCall && next.session != null && next.active != null) {
+        FcmService.instance.endAllCallkitCalls();
+        Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute(
+            builder: (_) => ActiveCallScreen(
+              request: next.active!,
+              session: next.session!,
+            ),
+          ),
+        );
+        return;
+      }
+
+      // ── Normal (foreground) incoming call path ───────────────────────
+      // setIncomingFromCallkit or old polling set active without inCall.
+      if (!hadActive && hasActive && !nowInCall) {
         FcmService.instance.cancelCallNotification();
-
         Navigator.of(context, rootNavigator: true).push(
           PageRouteBuilder(
             fullscreenDialog: true,
             pageBuilder: (_, __, ___) =>
                 IncomingCallScreen(request: next.active!),
-            transitionsBuilder: (_, anim, __, child) => FadeTransition(
-              opacity: anim,
-              child: child,
-            ),
+            transitionsBuilder: (_, anim, __, child) =>
+                FadeTransition(opacity: anim, child: child),
           ),
         );
       }
 
-      // Call ended / declined — cancel notification + stop ringtone + pop screen
-      if (callJustEnded) {
+      // ── Call ended / declined ────────────────────────────────────────
+      if (hadActive && !hasActive && !nowInCall) {
         FcmService.instance.cancelCallNotification();
         RingtoneService.instance.stop();
         final nav = Navigator.of(context, rootNavigator: true);

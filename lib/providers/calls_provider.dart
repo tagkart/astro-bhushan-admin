@@ -119,7 +119,7 @@ final callHistoryProvider =
 class IncomingCallState {
   final List<IncomingCallRequest> incoming;
   final IncomingCallRequest? active; // currently ringing
-  final AgoraSession? session; // set after accept
+  final ZegoSession? session; // set after accept
   final bool isConnecting;
   final bool inCall;
   final String? error;
@@ -136,7 +136,7 @@ class IncomingCallState {
   IncomingCallState copyWith({
     List<IncomingCallRequest>? incoming,
     IncomingCallRequest? active,
-    AgoraSession? session,
+    ZegoSession? session,
     bool? isConnecting,
     bool? inCall,
     String? error,
@@ -192,7 +192,7 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     } catch (_) {}
   }
 
-  Future<AgoraSession?> accept(int requestId) async {
+  Future<ZegoSession?> accept(int requestId) async {
     state = state.copyWith(isConnecting: true, clearError: true);
     try {
       final session = await CallsApi.instance.acceptCall(requestId);
@@ -205,6 +205,38 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     } catch (e) {
       state = state.copyWith(isConnecting: false, error: e.toString());
       return null;
+    }
+  }
+
+  /// Called by callkit Accept event — calls accept API directly then marks inCall
+  /// so IncomingCallListener can push ActiveCallScreen with proper session/token
+  Future<void> acceptFromCallkit(
+      int requestId, String name, String userCode, String kind) async {
+    // 1. Set active request so IncomingCallScreen has call data if needed
+    final req = IncomingCallRequest(
+      requestId: requestId,
+      name:      name,
+      userCode:  userCode,
+      kind:      kind,
+      channel:   '',
+      userId:    0,
+    );
+    state = state.copyWith(incoming: [req], active: req, isConnecting: true);
+
+    // 2. Call accept API to get ZEGO session with token
+    try {
+      final session = await CallsApi.instance.acceptCall(requestId);
+      state = state.copyWith(
+        session:      session,
+        isConnecting: false,
+        inCall:       true,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isConnecting: false,
+        clearActive:  true,
+        error:        e.toString(),
+      );
     }
   }
 
