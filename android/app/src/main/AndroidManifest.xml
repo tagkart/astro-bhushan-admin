@@ -54,7 +54,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/LaunchTheme"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
@@ -72,18 +72,11 @@
             </intent-filter>
         </activity>
 
-        <!-- ── flutter_callkit_incoming: Incoming Call Activity ───────── -->
-        <!-- shows full-screen call UI over lock screen                    -->
-        <!-- tools:replace overrides plugin's conflicting attribute values -->
-        <activity
-            android:name="com.hiennv.flutter_callkit_incoming.CallkitIncomingActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:theme="@style/LaunchTheme"
-            tools:replace="android:launchMode,android:configChanges,android:theme" />
+        <!-- flutter_callkit_incoming's CallkitIncomingActivity is declared by
+             the plugin itself (singleInstance + its own task). Do NOT override
+             it here: with launchMode singleTop, accepting while the app was
+             open started a second MainActivity + Flutter engine inside the
+             callkit task, and that second engine ended the call. -->
 
         <!-- ── flutter_callkit_incoming: Sound Player Service ─────────── -->
         <service

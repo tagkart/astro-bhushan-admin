@@ -231,10 +231,27 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     try {
       session = await CallsApi.instance.acceptCall(requestId);
     } catch (e) {
+      final err = ApiClient.parseError(e);
+      // 404 = not ringing any more. If the server says "accepted", this call
+      // was already answered (e.g. by an earlier accept for the same call):
+      // do NOT end the callkit call, that would hang up the live call.
+      var alreadyAccepted = false;
+      if (err.statusCode == 404) {
+        try {
+          final st = await CallsApi.instance.fetchCallStatus(requestId);
+          alreadyAccepted = st['status'] == 'accepted';
+        } catch (_) {}
+      }
+      if (alreadyAccepted) {
+        debugPrint('[Call] accept $requestId: already accepted elsewhere, leaving callkit alone');
+        if (mounted && state.active?.requestId == requestId && !state.inCall) {
+          state = const IncomingCallState();
+        }
+        return;
+      }
       await _endCallkit(callkitId);
       // Another call may have taken over meanwhile: leave its state alone
       if (!mounted || state.active?.requestId != requestId) return;
-      final err = ApiClient.parseError(e);
       debugPrint('[Call] accept $requestId failed (${err.statusCode}): ${err.message}');
       if (fromRecovery && err.statusCode == 404) {
         // Stale callkit entry from an old call: clean up silently
