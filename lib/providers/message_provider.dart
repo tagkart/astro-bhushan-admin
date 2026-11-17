@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../api/api_client.dart';
 import '../api/chat_api.dart';
 import '../core/constants.dart';
 import '../models/message.dart';
@@ -69,7 +70,7 @@ class MessageNotifier extends StateNotifier<MessageState> {
       _markRead();
       _startPolling();
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiClient.parseError(e).message);
     }
   }
 
@@ -115,7 +116,7 @@ class MessageNotifier extends StateNotifier<MessageState> {
         isSending: false,
       );
     } catch (e) {
-      state = state.copyWith(isSending: false, error: e.toString());
+      state = state.copyWith(isSending: false, error: ApiClient.parseError(e).message);
     }
   }
 
@@ -137,7 +138,7 @@ class MessageNotifier extends StateNotifier<MessageState> {
         isSending: false,
       );
     } catch (e) {
-      state = state.copyWith(isSending: false, error: e.toString());
+      state = state.copyWith(isSending: false, error: ApiClient.parseError(e).message);
     }
   }
 
@@ -145,6 +146,11 @@ class MessageNotifier extends StateNotifier<MessageState> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// Called by the chat screen after it showed the error once.
+  void clearError() {
+    if (state.error != null) state = state.copyWith(clearError: true);
   }
 }
 

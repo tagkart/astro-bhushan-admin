@@ -138,7 +138,15 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
 
     if (choice == 'gallery' || choice == 'camera') {
       final src = choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
-      final xFile = await _picker.pickImage(source: src, imageQuality: 85);
+      // Resize + recompress before sending: phone photos are often 4-10 MB
+      // and some phones save HEIC. A resized pick comes back as a normal
+      // JPEG that the server and every browser accept, and uploads faster.
+      final xFile = await _picker.pickImage(
+        source: src,
+        imageQuality: 80,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
       if (xFile == null || !mounted) return;
 
       final size = await xFile.length();
@@ -263,11 +271,16 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
           _scrollToBottom();
         }
       }
-      if (next.error != null && mounted) {
+      // Show an error once. The provider also changes every 4 s (poll), so
+      // without the "changed" check the same error popped up again and again.
+      if (next.error != null && next.error != prev?.error && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(next.error!),
           backgroundColor: AppColors.danger,
         ));
+        Future.microtask(() => ref
+            .read(messageProvider(widget.chat.userId).notifier)
+            .clearError());
       }
     });
 
