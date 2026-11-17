@@ -122,7 +122,9 @@ class ApiClient {
       path,
       data: formData,
       options: Options(
-        contentType: 'multipart/form-data',
+        // The boundary must be in the header, or PHP cannot parse the body
+        // ($_POST / $_FILES come out empty -> "uid is required").
+        contentType: 'multipart/form-data; boundary=${formData.boundary}',
         sendTimeout: const Duration(seconds: 120),
         receiveTimeout: const Duration(seconds: 60),
       ),
