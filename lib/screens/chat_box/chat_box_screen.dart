@@ -96,6 +96,22 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
     });
   }
 
+  /// Jump to the latest message and keep re-jumping for a few frames.
+  /// ListView.builder only estimates the extent of items not yet built, so a
+  /// single jump can land in the middle of the chat.
+  void _jumpToBottomSettled() {
+    var tries = 0;
+    void step() {
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+      if (++tries < 8) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => step());
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => step());
+  }
+
   Future<void> _send() async {
     final text = _textCtrl.text.trim();
     if (text.isEmpty) return;
@@ -234,7 +250,12 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
 
     ref.listen(messageProvider(widget.chat.userId), (prev, next) {
       final newMessages = (next.messages.length) > (prev?.messages.length ?? 0);
-      if (newMessages) {
+      final initialLoadDone = (prev?.isLoading ?? false) && !next.isLoading;
+      if (initialLoadDone) {
+        // First load finished — open the chat at the latest message.
+        _isUserScrolling = false;
+        _jumpToBottomSettled();
+      } else if (newMessages) {
         if (_isUserScrolling) {
           setState(() => _hasNewMsg = true);
         } else {
@@ -255,6 +276,14 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
       appBar: _buildAppBar(),
       body: Column(
         children: [
+          // ── Green chat-live bar (top, only while a chat session is active) ──
+          if (msgState.session != null && msgState.sessionSyncedAt != null)
+            _ChatLiveBar(
+              session: msgState.session!,
+              syncedAt: msgState.sessionSyncedAt!,
+              onEndChat: _endChat,
+            ),
+
           // ── Messages list ─────────────────────────────────────────
           Expanded(
             child: Stack(
@@ -279,14 +308,6 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
               ],
             ),
           ),
-
-          // ── Green chat-live bar (only while a chat session is active) ──
-          if (msgState.session != null && msgState.sessionSyncedAt != null)
-            _ChatLiveBar(
-              session: msgState.session!,
-              syncedAt: msgState.sessionSyncedAt!,
-              onEndChat: _endChat,
-            ),
 
           // ── Input bar ─────────────────────────────────────────────
           _MessageComposer(
