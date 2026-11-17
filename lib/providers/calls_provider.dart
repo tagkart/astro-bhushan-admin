@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import '../api/api_client.dart';
 import '../api/calls_api.dart';
 import '../core/call_engine.dart';
 import '../core/call_session_service.dart';
@@ -195,12 +196,23 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     String name = '',
     String userCode = '',
     String kind = 'audio',
+    bool fromRecovery = false,
   }) async {
     if (state.active?.requestId == requestId && state.hasCall) return;
     if (state.hasCall) {
-      // A different call is already live — drop the new one.
-      await _endCallkit(callkitId);
-      return;
+      final cur = state;
+      // Request ids only grow. If the current call is still connecting and
+      // this one is newer, the current one is a stale callkit entry picked
+      // up on app resume: drop it and take the real call.
+      if (!cur.inCall && requestId > (cur.active?.requestId ?? 0)) {
+        debugPrint('[Call] replacing connecting call ${cur.active?.requestId} with $requestId');
+        if (cur.callkitId != null) await _endCallkit(cur.callkitId!);
+        // The old accept (if still in flight) sees the change and ends itself
+      } else {
+        // A different call is already live — drop the new one.
+        await _endCallkit(callkitId);
+        return;
+      }
     }
 
     final req = IncomingCallRequest(
@@ -220,7 +232,19 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
       session = await CallsApi.instance.acceptCall(requestId);
     } catch (e) {
       await _endCallkit(callkitId);
-      if (mounted) state = IncomingCallState(error: _clean(e));
+      // Another call may have taken over meanwhile: leave its state alone
+      if (!mounted || state.active?.requestId != requestId) return;
+      final err = ApiClient.parseError(e);
+      debugPrint('[Call] accept $requestId failed (${err.statusCode}): ${err.message}');
+      if (fromRecovery && err.statusCode == 404) {
+        // Stale callkit entry from an old call: clean up silently
+        state = const IncomingCallState();
+      } else if (err.statusCode == 404) {
+        state = const IncomingCallState(
+            error: 'Call no longer available (caller hung up or it timed out).');
+      } else {
+        state = IncomingCallState(error: _clean(err));
+      }
       return;
     }
     if (!mounted || state.active?.requestId != requestId) {

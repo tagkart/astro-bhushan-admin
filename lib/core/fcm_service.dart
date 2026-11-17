@@ -193,7 +193,8 @@ class FcmService {
     return int.tryParse(fromExtra ?? '') ?? int.tryParse(p.id) ?? 0;
   }
 
-  void _acceptParams(CallKitParams p, WidgetRef ref) {
+  void _acceptParams(CallKitParams p, WidgetRef ref,
+      {bool fromRecovery = false}) {
     final reqId = _requestIdOf(p);
     if (reqId <= 0) return;
     final extra = p.extra;
@@ -203,18 +204,30 @@ class FcmService {
           name: extra?['caller_name']?.toString() ?? p.nameCaller ?? '',
           userCode: extra?['user_code']?.toString() ?? p.handle ?? '',
           kind: extra?['kind']?.toString() ?? 'audio',
+          fromRecovery: fromRecovery,
         );
   }
 
   /// When the app was killed, the Accept tap can launch the app before our
   /// event listener exists, so the ACCEPT event is lost. Callkit still keeps
   /// the call marked as accepted — pick it up from there.
+  ///
+  /// Callkit can also hold stale accepted entries from old calls. Only the
+  /// newest accepted call is picked up; older ones are removed, and a 404
+  /// from the server for it is handled silently (fromRecovery).
   Future<void> recoverAcceptedCalls(WidgetRef ref) async {
     try {
       final active = await FlutterCallkitIncoming.activeCalls();
-      for (final p in active) {
-        if (p.isAccepted) _acceptParams(p, ref);
+      final accepted = active.where((p) => p.isAccepted).toList()
+        ..sort((a, b) => _requestIdOf(b).compareTo(_requestIdOf(a)));
+      if (accepted.isEmpty) return;
+      final current = ref.read(incomingCallProvider).active?.requestId;
+      for (final stale in accepted.skip(1)) {
+        if (_requestIdOf(stale) == current) continue; // never end the live one
+        debugPrint('[Callkit] removing stale accepted call ${stale.id}');
+        try { await FlutterCallkitIncoming.endCall(stale.id); } catch (_) {}
       }
+      _acceptParams(accepted.first, ref, fromRecovery: true);
     } catch (e) {
       debugPrint('[Callkit] recoverAcceptedCalls error: $e');
     }
