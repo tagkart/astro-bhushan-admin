@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import '../models/call_rtc.dart';
+import 'call_audio_settings.dart';
 import 'constants.dart';
 
 /// Owns the ZEGO engine for the one live call.
@@ -77,14 +78,29 @@ class CallSessionService {
     // 48 kbps mono: clear voice without choking weak mobile connections
     await z.setAudioConfig(
         ZegoAudioConfig.preset(ZegoAudioConfigPreset.StandardQuality));
-    // Echo cancel / gain / noise suppression are left to the SDK on purpose.
-    // The StandardVoiceCall scenario already picks voice-call settings, and
-    // calling enableAEC(true) by hand switches echo cancel to Aggressive mode,
-    // which ZEGO documents as "may significantly affect audio quality".
+    // Echo cancel / noise cut / volume control: whatever the admin picked in
+    // Settings > Call Audio. Default "Auto" leaves them to the
+    // StandardVoiceCall scenario (ZEGO's recommendation). Forcing AEC on with
+    // no mode means Aggressive, which ZEGO says can hurt voice quality.
+    try {
+      await (await CallAudioSettings.load()).applyTo(z);
+    } catch (e) {
+      debugPrint('[ZEGO] apply audio settings failed: $e');
+    }
     await z.muteMicrophone(false);
     // Earpiece by default: speaker output leaking into the mic made audio fuzzy
     await z.setAudioRouteToSpeaker(false);
     await z.startPublishingStream('${roomId}_admin_audio');
+  }
+
+  /// Apply new Call Audio settings to the live call (Settings > Save).
+  Future<void> applyAudioSettings(CallAudioSettings s) async {
+    if (!_engineCreated || _roomId == null) return;
+    try {
+      await s.applyTo(ZegoExpressEngine.instance);
+    } catch (e) {
+      debugPrint('[ZEGO] live apply audio settings failed: $e');
+    }
   }
 
   Future<void> setMuted(bool muted) async {

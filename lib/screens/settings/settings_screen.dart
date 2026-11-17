@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_text_styles.dart';
+import '../../core/call_audio_settings.dart';
+import '../../core/call_session_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/settings_provider.dart';
 
@@ -186,6 +188,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const SizedBox(height: 16),
 
+                      // ── Call audio (echo / noise / volume) ────────
+                      const _CallAudioCard(),
+                      const SizedBox(height: 16),
+
                       // ── Profile info card ─────────────────────────
                       Card(
                         child: Padding(
@@ -324,6 +330,170 @@ class _AvailabilityCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Call audio card ───────────────────────────────────────────────────────────
+// Echo cancel / noise cut / volume control for calls. Saved on this phone, so
+// the admin can try each option without building a new APK.
+
+class _CallAudioCard extends StatefulWidget {
+  const _CallAudioCard();
+
+  @override
+  State<_CallAudioCard> createState() => _CallAudioCardState();
+}
+
+class _CallAudioCardState extends State<_CallAudioCard> {
+  CallAudioSettings? _s;
+  bool _saving = false;
+
+  static const _levelLabels = {
+    AudioLevel.auto: 'Auto (recommended)',
+    AudioLevel.off: 'Off',
+    AudioLevel.soft: 'Soft (halka)',
+    AudioLevel.medium: 'Medium',
+    AudioLevel.aggressive: 'Aggressive (tez)',
+  };
+  static const _gainLabels = {
+    GainMode.auto: 'Auto (recommended)',
+    GainMode.on: 'On',
+    GainMode.off: 'Off',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    CallAudioSettings.load().then((s) {
+      if (mounted) setState(() => _s = s);
+    });
+  }
+
+  Future<void> _save() async {
+    final s = _s;
+    if (s == null) return;
+    setState(() => _saving = true);
+    await s.save();
+    final live = CallSessionService.instance.isConnected;
+    if (live) await CallSessionService.instance.applyAudioSettings(s);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    final msg = !live
+        ? 'Saved. Applies from the next call.'
+        : s.isAllAuto
+            ? 'Saved. "Auto" takes effect from the next call.'
+            : 'Saved and applied to the current call.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppColors.success),
+    );
+  }
+
+  Widget _dropdown<T>({
+    required String label,
+    required String hint,
+    required T value,
+    required Map<T, String> items,
+    required ValueChanged<T> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<T>(
+          value: value,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label),
+          items: items.entries
+              .map((e) => DropdownMenuItem<T>(value: e.key, child: Text(e.value)))
+              .toList(),
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+        const SizedBox(height: 4),
+        Text(hint,
+            style: AppTextStyles.caption
+                .copyWith(color: AppColors.textSecondary)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: s == null
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.primary))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.graphic_eq, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Text('Call Audio', style: AppTextStyles.titleMedium),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Try one option at a time, save, then make a test call.',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 18),
+                  _dropdown<AudioLevel>(
+                    label: 'Echo cancel (AEC)',
+                    hint: 'Removes your own voice coming back from the speaker.',
+                    value: s.echoCancel,
+                    items: _levelLabels,
+                    onChanged: (v) => setState(() => _s = CallAudioSettings(
+                        echoCancel: v,
+                        noiseCut: s.noiseCut,
+                        volumeControl: s.volumeControl)),
+                  ),
+                  const SizedBox(height: 16),
+                  _dropdown<AudioLevel>(
+                    label: 'Noise cut (ANS)',
+                    hint: 'Removes background noise. Stronger = more robotic voice.',
+                    value: s.noiseCut,
+                    items: _levelLabels,
+                    onChanged: (v) => setState(() => _s = CallAudioSettings(
+                        echoCancel: s.echoCancel,
+                        noiseCut: v,
+                        volumeControl: s.volumeControl)),
+                  ),
+                  const SizedBox(height: 16),
+                  _dropdown<GainMode>(
+                    label: 'Volume control (AGC)',
+                    hint: 'Keeps your voice level steady (near / far from mic).',
+                    value: s.volumeControl,
+                    items: _gainLabels,
+                    onChanged: (v) => setState(() => _s = CallAudioSettings(
+                        echoCancel: s.echoCancel,
+                        noiseCut: s.noiseCut,
+                        volumeControl: v)),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Save Audio Settings'),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
