@@ -23,7 +23,19 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
 
   if (type == 'incoming_call') {
     await _showCallkitIncoming(message.data);
+  } else if (type == 'call_cancelled') {
+    await _stopRinging(message.data);
   }
+}
+
+/// Caller hung up before the admin answered -> remove the ringing callkit
+/// screen. The callkit id is the request id (see _showCallkitIncoming).
+Future<void> _stopRinging(Map<String, dynamic> data) async {
+  final requestId = data['request_id']?.toString() ?? '';
+  if (requestId.isEmpty) return;
+  try {
+    await FlutterCallkitIncoming.endCall(requestId);
+  } catch (_) {}
 }
 
 /// Show WhatsApp-style full-screen incoming call notification.
@@ -233,6 +245,14 @@ class FcmService {
         // Never reset the call provider here: it would wipe a live call.
         if (!ref.read(incomingCallProvider).hasCall) {
           _showCallkitIncoming(message.data);
+        }
+
+      case 'call_cancelled':
+        // Only for a call that is still ringing. If the admin already
+        // accepted it, the live-call flow handles the hang-up itself.
+        final reqId = int.tryParse(message.data['request_id']?.toString() ?? '');
+        if (ref.read(incomingCallProvider).active?.requestId != reqId) {
+          _stopRinging(message.data);
         }
 
       default:

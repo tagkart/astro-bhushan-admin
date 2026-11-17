@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'core/app_theme.dart';
 import 'core/fcm_service.dart';
@@ -119,8 +120,6 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
   }
 
   Future<void> _checkFullScreenIntentPermission() async {
-    // This is handled by flutter_callkit_incoming on Android 14+
-    // The package requests it via requestPermissions() if needed
     try {
       await FlutterCallkitIncoming.requestNotificationPermission({
         'rationaleMessagePermission':
@@ -129,6 +128,23 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
             'Notification permission is required. Please enable it in Settings.',
       });
     } catch (_) {}
+
+    // Android 14+: showing the incoming-call screen over the lock screen needs
+    // the "full-screen notifications" permission, which only the user can turn
+    // on (system settings page). Without it the phone still rings, but only a
+    // heads-up notification shows. Ask when it is off, at most once a day.
+    try {
+      if (await FlutterCallkitIncoming.canUseFullScreenIntent()) return;
+      const storage = FlutterSecureStorage();
+      const key = 'fsi_permission_last_asked';
+      final last = int.tryParse(await storage.read(key: key) ?? '') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - last < const Duration(hours: 24).inMilliseconds) return;
+      await storage.write(key: key, value: '$now');
+      await FlutterCallkitIncoming.requestFullIntentPermission();
+    } catch (e) {
+      debugPrint('[Permissions] full-screen intent check failed: $e');
+    }
   }
 
   /// Pick up a call that was accepted on the callkit screen while the app was
