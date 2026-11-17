@@ -719,7 +719,7 @@ class _SystemMessage extends StatelessWidget {
 
 // ── Image bubble ──────────────────────────────────────────────────────────────
 
-class _ImageBubble extends StatelessWidget {
+class _ImageBubble extends StatefulWidget {
   final String url;
   final String caption;
   final bool isMe;
@@ -732,28 +732,54 @@ class _ImageBubble extends StatelessWidget {
       this.onTap});
 
   @override
+  State<_ImageBubble> createState() => _ImageBubbleState();
+}
+
+class _ImageBubbleState extends State<_ImageBubble> {
+  String? _token;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadToken();
+  }
+
+  Future<void> _loadToken() async {
+    const storage = FlutterSecureStorage();
+    final t = await storage.read(key: AppConstants.keyToken);
+    if (mounted) setState(() => _token = t);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final headers = _token != null
+        ? {'Authorization': 'Bearer $_token'}
+        : <String, String>{};
+
     return GestureDetector(
-      onTap: onTap,
+      onTap: widget.onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(18)),
-            child: CachedNetworkImage(
-              imageUrl: url,
+            child: Image.network(
+              widget.url,
+              headers: headers,
               width: 220,
               height: 165,
               fit: BoxFit.cover,
-              placeholder: (_, __) => Container(
-                width: 220,
-                height: 165,
-                color: Colors.black12,
-                child: const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-              ),
-              errorWidget: (_, __, ___) => Container(
+              loadingBuilder: (_, child, progress) => progress == null
+                  ? child
+                  : Container(
+                      width: 220,
+                      height: 165,
+                      color: Colors.black12,
+                      child: const Center(
+                          child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+              errorBuilder: (_, __, ___) => Container(
                 width: 220,
                 height: 165,
                 color: Colors.black12,
@@ -762,13 +788,13 @@ class _ImageBubble extends StatelessWidget {
               ),
             ),
           ),
-          if (caption.isNotEmpty)
+          if (widget.caption.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
               child: Text(
-                caption,
+                widget.caption,
                 style: AppTextStyles.bodySmall.copyWith(
-                  color: isMe ? Colors.white : AppColors.textPrimary,
+                  color: widget.isMe ? Colors.white : AppColors.textPrimary,
                 ),
               ),
             ),
