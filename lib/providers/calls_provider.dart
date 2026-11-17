@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import '../api/calls_api.dart';
@@ -252,7 +253,7 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
 
     // 2. Join the ZEGO room
     try {
-      _zego.onRemoteLeft = () { hangUp(); };
+      _zego.onRemoteLeft = () { hangUp(reason: 'zego-remote-left'); };
       await _zego.connect(session);
     } catch (e) {
       await _zego.disconnect();
@@ -276,10 +277,14 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
 
   /// End the live call from this side (call screen, banner, callkit Hang Up,
   /// or because the web user left). Safe to call more than once.
-  Future<void> hangUp() async {
+  Future<void> hangUp({String reason = 'user'}) async {
     final req = state.active;
     if (req == null || _ending) return;
     _ending = true;
+    debugPrint('[Call] hangUp reason=$reason connecting=${state.isConnecting} inCall=${state.inCall}');
+    // Ended by something other than the admin while still connecting:
+    // tell the admin why instead of dropping the call silently.
+    final dropped = state.isConnecting && reason != 'user';
     final callkitId = state.callkitId;
     final wasWeb = state.useWeb;
     _webTimeout?.cancel();
@@ -296,17 +301,26 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
     try { await CallsApi.instance.endCall(req.requestId); } catch (_) {}
     if (callkitId != null) await _endCallkit(callkitId);
     _ending = false;
+    if (dropped && mounted) {
+      state = IncomingCallState(error: 'Call ended while connecting ($reason)');
+    }
   }
 
   /// Callkit ENDED event. Fires when the admin taps Hang Up on the ongoing
   /// call notification, and also as an echo of our own endCall() — the echo
   /// is ignored because the state is already cleared by then.
   void onCallkitEnded(int requestId) {
-    if (state.active?.requestId == requestId) hangUp();
+    if (state.active?.requestId == requestId) hangUp(reason: 'callkit-ended');
   }
 
   /// Callkit DECLINE event (admin rejected the ringing call).
   Future<void> declineFromCallkit(int requestId) async {
+    // A DECLINE for a call we already accepted is an echo, not a real
+    // decline: never let it wipe the live call.
+    if (state.active?.requestId == requestId && state.hasCall) {
+      debugPrint('[Call] ignoring DECLINE echo for live call $requestId');
+      return;
+    }
     try { await CallsApi.instance.declineCall(requestId); } catch (_) {}
     if (state.active?.requestId == requestId) {
       state = const IncomingCallState();
@@ -375,7 +389,7 @@ class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
       final status = data['status'] as String? ?? '';
       if ((status == 'ended' || status == 'declined' || status == 'missed') &&
           state.active?.requestId == req.requestId) {
-        await hangUp();
+        await hangUp(reason: 'server-status-$status');
       }
     } catch (_) {}
   }

@@ -110,7 +110,7 @@ class _WebCallViewState extends ConsumerState<_WebCallView> {
       case 'connected':
         calls.onWebConnected(widget.requestId);
       case 'remoteLeft':
-        calls.hangUp();
+        calls.hangUp(reason: 'web-remote-left');
       case 'error':
         _fail(msg['message']?.toString() ?? 'Call error');
       case 'ended':
