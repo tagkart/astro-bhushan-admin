@@ -57,6 +57,14 @@ Future<void> _showCallkitIncoming(Map<String, dynamic> data) async {
       subtitle:         'Missed call',
       callbackText:     'Call back',
     ),
+    // After Accept: ongoing-call notification with a Hang Up action.
+    // Hang Up there -> ENDED event -> onCallkitEnded -> call ends both sides.
+    callingNotification: const NotificationParams(
+      showNotification: true,
+      isShowCallback:   true,
+      subtitle:         'Call in progress',
+      callbackText:     'Hang Up',
+    ),
     android: const AndroidParams(
       isCustomNotification:                true,
       isShowLogo:                          false,
@@ -144,46 +152,59 @@ class FcmService {
     if (event == null) return;
     debugPrint('[Callkit] event: ${event.eventName}');
 
-    if (event is CallEventActionCallIncoming) {
-      // Callkit notification shown — do NOT trigger Flutter screen here
-      // Flutter IncomingCallScreen only shows when user taps Accept
-      debugPrint('[Callkit] incoming call shown by callkit');
+    final calls = ref.read(incomingCallProvider.notifier);
 
-    } else if (event is CallEventActionCallAccept) {
-      // User tapped Accept on the callkit notification
-      // Call accept API directly — this gets ZEGO token so call can connect
-      final extra = event.callKitParams.extra;
-      final reqId  = int.tryParse(extra?['request_id']?.toString()  ?? '0') ?? 0;
-      final name   = extra?['caller_name']?.toString() ?? '';
-      final code   = extra?['user_code']?.toString()   ?? '';
-      final kind   = extra?['kind']?.toString()        ?? 'audio';
-      if (reqId > 0) {
-        ref.read(incomingCallProvider.notifier).acceptFromCallkit(
-          reqId, name, code, kind,
-        );
-      }
+    if (event is CallEventActionCallAccept) {
+      // Admin tapped Accept on the callkit screen -> connect the call.
+      // No Flutter ringing screen: callkit already showed one.
+      _acceptParams(event.callKitParams, ref);
 
     } else if (event is CallEventActionCallDecline) {
-      // User tapped Decline — read request_id from extra and decline via API
-      final extra = event.callKitParams.extra;
-      final reqId = int.tryParse(
-          extra?['request_id']?.toString() ?? '0') ?? 0;
-      if (reqId > 0) {
-        ref.read(incomingCallProvider.notifier).decline(reqId);
-      }
-
-    } else if (event is CallEventActionCallTimeout) {
-      // Call timed out / missed — only carries a string id in this version
-      debugPrint('[Callkit] call timeout, id: ${event.id}');
+      // Admin rejected the ringing call (or the echo of our own endCall on a
+      // call that never connected — declining again is harmless).
+      final reqId = _requestIdOf(event.callKitParams);
+      if (reqId > 0) calls.declineFromCallkit(reqId);
 
     } else if (event is CallEventActionCallEnded) {
-      // Call ended externally
-      final extra = event.callKitParams.extra;
-      final reqId = int.tryParse(
-          extra?['request_id']?.toString() ?? '0') ?? 0;
-      if (reqId > 0) {
-        ref.read(incomingCallProvider.notifier).endCall(reqId);
+      // Hang Up on the ongoing-call notification. Also fires as an echo of
+      // our own endCall(); onCallkitEnded ignores that case.
+      final reqId = _requestIdOf(event.callKitParams);
+      if (reqId > 0) calls.onCallkitEnded(reqId);
+
+    } else if (event is CallEventActionCallTimeout) {
+      debugPrint('[Callkit] call timeout (missed), id: ${event.id}');
+    }
+  }
+
+  int _requestIdOf(CallKitParams p) {
+    final fromExtra = p.extra?['request_id']?.toString();
+    return int.tryParse(fromExtra ?? '') ?? int.tryParse(p.id) ?? 0;
+  }
+
+  void _acceptParams(CallKitParams p, WidgetRef ref) {
+    final reqId = _requestIdOf(p);
+    if (reqId <= 0) return;
+    final extra = p.extra;
+    ref.read(incomingCallProvider.notifier).acceptFromCallkit(
+          requestId: reqId,
+          callkitId: p.id,
+          name: extra?['caller_name']?.toString() ?? p.nameCaller ?? '',
+          userCode: extra?['user_code']?.toString() ?? p.handle ?? '',
+          kind: extra?['kind']?.toString() ?? 'audio',
+        );
+  }
+
+  /// When the app was killed, the Accept tap can launch the app before our
+  /// event listener exists, so the ACCEPT event is lost. Callkit still keeps
+  /// the call marked as accepted — pick it up from there.
+  Future<void> recoverAcceptedCalls(WidgetRef ref) async {
+    try {
+      final active = await FlutterCallkitIncoming.activeCalls();
+      for (final p in active) {
+        if (p.isAccepted) _acceptParams(p, ref);
       }
+    } catch (e) {
+      debugPrint('[Callkit] recoverAcceptedCalls error: $e');
     }
   }
 
@@ -209,9 +230,10 @@ class FcmService {
         );
 
       case 'incoming_call':
-        _showCallkitIncoming(message.data).then((_) {
-          ref.invalidate(incomingCallProvider);
-        });
+        // Never reset the call provider here: it would wipe a live call.
+        if (!ref.read(incomingCallProvider).hasCall) {
+          _showCallkitIncoming(message.data);
+        }
 
       default:
         break;
@@ -239,20 +261,4 @@ class FcmService {
     );
   }
 
-  // ── Callkit lifecycle helpers ─────────────────────────────────────────────
-
-  Future<void> endCallkitCall(String callUUID) async {
-    try { await FlutterCallkitIncoming.endCall(callUUID); } catch (_) {}
-  }
-
-  Future<void> endAllCallkitCalls() async {
-    try { await FlutterCallkitIncoming.endAllCalls(); } catch (_) {}
-  }
-
-  void cancelCallNotification() {
-    _localNotifications.cancel(999);
-    endAllCallkitCalls();
-  }
-
-  void stopCallService() => cancelCallNotification();
 }

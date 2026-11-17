@@ -7,7 +7,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'core/app_theme.dart';
 import 'core/fcm_service.dart';
 import 'core/router.dart';
-import 'providers/calls_provider.dart';
 import 'widgets/no_internet_banner.dart';
 
 Future<void> main() async {
@@ -132,16 +131,11 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
     } catch (_) {}
   }
 
-  /// Check if app was launched by tapping a callkit notification.
+  /// Pick up a call that was accepted on the callkit screen while the app was
+  /// killed or in background. Does not reset anything (a reset here used to
+  /// wipe the live call every time the app came to the foreground).
   Future<void> _checkCallkitLaunch() async {
-    try {
-      final calls = await FlutterCallkitIncoming.activeCalls();
-      if (calls != null && calls is List && calls.isNotEmpty) {
-        debugPrint('[Callkit] Active calls on launch: ${calls.length}');
-        // Trigger poll to sync state
-        ref.invalidate(incomingCallProvider);
-      }
-    } catch (_) {}
+    await FcmService.instance.recoverAcceptedCalls(ref);
   }
 
   @override

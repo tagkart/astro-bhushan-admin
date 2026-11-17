@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/app_colors.dart';
 import '../providers/calls_provider.dart';
 import '../widgets/active_call_banner.dart';
-import '../widgets/incoming_call_listener.dart';
+import 'call/active_call_screen.dart';
 import 'chat_list/chat_list_screen.dart';
 import 'call_history/call_history_screen.dart';
 import 'settings/settings_screen.dart';
@@ -24,6 +24,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void initState() {
     super.initState();
     _currentTab = widget.tab;
+    // Cold start: the call may already be connecting before this screen exists
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) autoOpenCallScreen(context, ref);
+    });
   }
 
   @override
@@ -51,63 +55,64 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final incomingState = ref.watch(incomingCallProvider);
-    final hasIncoming   = incomingState.active != null && !incomingState.inCall;
-    final callActive    = incomingState.inCall;
+    ref.listen<IncomingCallState>(incomingCallProvider, (prev, next) {
+      // A call started connecting (callkit Accept) -> open the call screen once
+      if (next.hasCall && !(prev?.hasCall ?? false)) {
+        autoOpenCallScreen(context, ref);
+      }
+      // Accept / connect failed -> tell the admin why
+      if (next.error != null && next.error != prev?.error) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(next.error!),
+          backgroundColor: AppColors.danger,
+        ));
+        Future.microtask(
+            () => ref.read(incomingCallProvider.notifier).clearError());
+      }
+    });
 
-    return IncomingCallListener(
-      child: Scaffold(
-        body: Column(
-          children: [
-            // ── Active call banner (shown when call is live) ───────────
-            // SafeArea top only — so it respects status bar height
-            if (callActive)
-              SafeArea(
-                bottom: false,
-                child: const ActiveCallBanner(),
-              ),
+    final callState  = ref.watch(incomingCallProvider);
+    final screenOpen = ref.watch(callScreenOpenProvider);
+    final showBanner = callState.hasCall && !screenOpen;
 
-            // ── Main screen content ────────────────────────────────────
-            Expanded(child: _body),
-          ],
-        ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _currentTab,
-          onTap: _onTap,
-          items: [
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.chat_bubble_outline),
-              activeIcon: Icon(Icons.chat_bubble),
-              label: 'Chats',
-            ),
-            BottomNavigationBarItem(
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  const Icon(Icons.phone_outlined),
-                  if (hasIncoming)
-                    Positioned(
-                      right: -4, top: -4,
-                      child: Container(
-                        width: 10, height: 10,
-                        decoration: const BoxDecoration(
-                          color: AppColors.danger,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              activeIcon: const Icon(Icons.phone),
-              label: 'Calls',
-            ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.settings_outlined),
-              activeIcon: Icon(Icons.settings),
-              label: 'Settings',
-            ),
-          ],
-        ),
+    return Scaffold(
+      body: Column(
+        children: [
+          // ── Active call banner (top, below the status bar) ────────────
+          if (showBanner)
+            const SafeArea(bottom: false, child: ActiveCallBanner()),
+
+          // ── Main screen content ───────────────────────────────────────
+          // The banner already takes the status-bar inset, so the screen's
+          // own AppBar must not add it a second time.
+          Expanded(
+            child: showBanner
+                ? MediaQuery.removePadding(
+                    context: context, removeTop: true, child: _body)
+                : _body,
+          ),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentTab,
+        onTap: _onTap,
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.chat_bubble_outline),
+            activeIcon: Icon(Icons.chat_bubble),
+            label: 'Chats',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.phone_outlined),
+            activeIcon: Icon(Icons.phone),
+            label: 'Calls',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.settings_outlined),
+            activeIcon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
+        ],
       ),
     );
   }

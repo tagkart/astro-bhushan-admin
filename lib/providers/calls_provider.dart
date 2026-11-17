@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import '../api/calls_api.dart';
+import '../core/call_session_service.dart';
 import '../core/constants.dart';
 import '../models/call.dart';
 import '../models/call_rtc.dart';
@@ -114,167 +116,208 @@ final callHistoryProvider =
   (_) => CallHistoryNotifier(),
 );
 
-// ── Incoming Call (RTC) ───────────────────────────────────────────────────────
+// ── Live call (callkit + ZEGO) ────────────────────────────────────────────────
+//
+// Flow: callkit Accept -> accept API (ZEGO token) -> join ZEGO room ->
+// callkit setCallConnected. The ZEGO engine lives in CallSessionService, not
+// in a widget, so the call keeps going when the admin leaves the call screen.
 
 class IncomingCallState {
-  final List<IncomingCallRequest> incoming;
-  final IncomingCallRequest? active; // currently ringing
-  final ZegoSession? session; // set after accept
+  final IncomingCallRequest? active; // the call being connected / live
+  final ZegoSession? session;
+  final String? callkitId;           // id of the callkit call (for endCall)
   final bool isConnecting;
-  final bool inCall;
+  final bool inCall;                 // ZEGO connected, audio flowing
+  final DateTime? connectedAt;
+  final bool muted;
+  final bool speakerOn;
   final String? error;
 
   const IncomingCallState({
-    this.incoming = const [],
     this.active,
     this.session,
+    this.callkitId,
     this.isConnecting = false,
     this.inCall = false,
+    this.connectedAt,
+    this.muted = false,
+    this.speakerOn = false,
     this.error,
   });
 
+  /// True while a call is connecting or live.
+  bool get hasCall => active != null && (isConnecting || inCall);
+
   IncomingCallState copyWith({
-    List<IncomingCallRequest>? incoming,
-    IncomingCallRequest? active,
     ZegoSession? session,
     bool? isConnecting,
     bool? inCall,
-    String? error,
-    bool clearActive = false,
-    bool clearSession = false,
-    bool clearError = false,
+    DateTime? connectedAt,
+    bool? muted,
+    bool? speakerOn,
   }) =>
       IncomingCallState(
-        incoming: incoming ?? this.incoming,
-        active: clearActive ? null : (active ?? this.active),
-        session: clearSession ? null : (session ?? this.session),
+        active: active,
+        session: session ?? this.session,
+        callkitId: callkitId,
         isConnecting: isConnecting ?? this.isConnecting,
         inCall: inCall ?? this.inCall,
-        error: clearError ? null : (error ?? this.error),
+        connectedAt: connectedAt ?? this.connectedAt,
+        muted: muted ?? this.muted,
+        speakerOn: speakerOn ?? this.speakerOn,
+        error: error,
       );
 }
 
 class IncomingCallNotifier extends StateNotifier<IncomingCallState> {
   IncomingCallNotifier() : super(const IncomingCallState()) {
-    _startPolling();
-  }
-
-  Timer? _timer;
-
-  void _startPolling() {
+    // While a call is live, poll the server so a web-side hang-up ends it here.
     _timer = Timer.periodic(
-        AppConstants.incomingCallPollInterval, (_) => _pollIncoming());
+        AppConstants.incomingCallPollInterval, (_) => _checkRemoteStatus());
   }
 
-  Future<void> _pollIncoming() async {
-    // Only check status if already in an active call (detect remote hang-up)
-    // Do NOT show IncomingCallScreen from polling — callkit handles incoming UI
-    if (state.inCall && state.active != null) {
-      await _checkActiveCallStatus();
+  final _zego = CallSessionService.instance;
+  Timer? _timer;
+  bool _ending = false;
+
+  /// Admin tapped Accept on the callkit screen (or a cold start found an
+  /// accepted callkit call). Safe to call twice for the same request.
+  Future<void> acceptFromCallkit({
+    required int requestId,
+    required String callkitId,
+    String name = '',
+    String userCode = '',
+    String kind = 'audio',
+  }) async {
+    if (state.active?.requestId == requestId && state.hasCall) return;
+    if (state.hasCall) {
+      // A different call is already live — drop the new one.
+      await _endCallkit(callkitId);
+      return;
+    }
+
+    final req = IncomingCallRequest(
+      requestId: requestId,
+      channel: '',
+      userId: 0,
+      name: name,
+      userCode: userCode,
+      kind: kind,
+    );
+    state = IncomingCallState(
+        active: req, callkitId: callkitId, isConnecting: true);
+
+    // 1. Accept on the server -> billing starts, ZEGO token returned
+    final ZegoSession session;
+    try {
+      session = await CallsApi.instance.acceptCall(requestId);
+    } catch (e) {
+      await _endCallkit(callkitId);
+      if (mounted) state = IncomingCallState(error: _clean(e));
+      return;
+    }
+    if (!mounted || state.active?.requestId != requestId) {
+      // Hung up while the accept request was in flight
+      try { await CallsApi.instance.endCall(requestId); } catch (_) {}
+      return;
+    }
+    state = state.copyWith(session: session);
+
+    // 2. Join the ZEGO room
+    try {
+      _zego.onRemoteLeft = () { hangUp(); };
+      await _zego.connect(session);
+    } catch (e) {
+      await _zego.disconnect();
+      try { await CallsApi.instance.endCall(requestId); } catch (_) {}
+      await _endCallkit(callkitId);
+      if (mounted) {
+        state = IncomingCallState(error: 'Call connect failed: ${_clean(e)}');
+      }
+      return;
+    }
+    if (!mounted || state.active?.requestId != requestId) {
+      await _zego.disconnect(); // hung up while joining
+      return;
+    }
+
+    // 3. Live — tell callkit so the ongoing call shows as connected
+    state = state.copyWith(
+        isConnecting: false, inCall: true, connectedAt: DateTime.now());
+    try { await FlutterCallkitIncoming.setCallConnected(callkitId); } catch (_) {}
+  }
+
+  /// End the live call from this side (call screen, banner, callkit Hang Up,
+  /// or because the web user left). Safe to call more than once.
+  Future<void> hangUp() async {
+    final req = state.active;
+    if (req == null || _ending) return;
+    _ending = true;
+    final callkitId = state.callkitId;
+    state = const IncomingCallState(); // banner + call screen go away now
+    await _zego.disconnect();
+    try { await CallsApi.instance.endCall(req.requestId); } catch (_) {}
+    if (callkitId != null) await _endCallkit(callkitId);
+    _ending = false;
+  }
+
+  /// Callkit ENDED event. Fires when the admin taps Hang Up on the ongoing
+  /// call notification, and also as an echo of our own endCall() — the echo
+  /// is ignored because the state is already cleared by then.
+  void onCallkitEnded(int requestId) {
+    if (state.active?.requestId == requestId) hangUp();
+  }
+
+  /// Callkit DECLINE event (admin rejected the ringing call).
+  Future<void> declineFromCallkit(int requestId) async {
+    try { await CallsApi.instance.declineCall(requestId); } catch (_) {}
+    if (state.active?.requestId == requestId) {
+      state = const IncomingCallState();
     }
   }
 
-  /// Poll call status when in call — detects user hang-up from web/app
-  Future<void> _checkActiveCallStatus() async {
+  Future<void> toggleMute() async {
+    final muted = !state.muted;
+    state = state.copyWith(muted: muted);
+    await _zego.setMuted(muted);
+  }
+
+  Future<void> toggleSpeaker() async {
+    final on = !state.speakerOn;
+    state = state.copyWith(speakerOn: on);
+    await _zego.setSpeaker(on);
+  }
+
+  void clearError() {
+    if (state.error != null && !state.hasCall) {
+      state = const IncomingCallState();
+    }
+  }
+
+  Future<void> _checkRemoteStatus() async {
+    final req = state.active;
+    if (req == null || !state.inCall || _ending) return;
     try {
-      final req = state.active!;
-      // Check call_requests status for this request
       final data = await CallsApi.instance.fetchCallStatus(req.requestId);
       final status = data['status'] as String? ?? '';
-      // If user ended/declined — reset state
-      if (status == 'ended' || status == 'declined' || status == 'missed') {
-        state = state.copyWith(
-          inCall: false,
-          clearActive: true,
-          clearSession: true,
-        );
+      if ((status == 'ended' || status == 'declined' || status == 'missed') &&
+          state.active?.requestId == req.requestId) {
+        await hangUp();
       }
     } catch (_) {}
   }
 
-  Future<ZegoSession?> accept(int requestId) async {
-    state = state.copyWith(isConnecting: true, clearError: true);
-    try {
-      final session = await CallsApi.instance.acceptCall(requestId);
-      state = state.copyWith(
-        session: session,
-        isConnecting: false,
-        inCall: true,
-      );
-      return session;
-    } catch (e) {
-      state = state.copyWith(isConnecting: false, error: e.toString());
-      return null;
-    }
+  Future<void> _endCallkit(String callkitId) async {
+    try { await FlutterCallkitIncoming.endCall(callkitId); } catch (_) {}
   }
 
-  /// Called by callkit Accept event — calls accept API directly then marks inCall
-  /// so IncomingCallListener can push ActiveCallScreen with proper session/token
-  Future<void> acceptFromCallkit(
-      int requestId, String name, String userCode, String kind) async {
-    // 1. Set active request so IncomingCallScreen has call data if needed
-    final req = IncomingCallRequest(
-      requestId: requestId,
-      name:      name,
-      userCode:  userCode,
-      kind:      kind,
-      channel:   '',
-      userId:    0,
-    );
-    state = state.copyWith(incoming: [req], active: req, isConnecting: true);
-
-    // 2. Call accept API to get ZEGO session with token
-    try {
-      final session = await CallsApi.instance.acceptCall(requestId);
-      state = state.copyWith(
-        session:      session,
-        isConnecting: false,
-        inCall:       true,
-      );
-    } catch (e) {
-      state = state.copyWith(
-        isConnecting: false,
-        clearActive:  true,
-        error:        e.toString(),
-      );
-    }
-  }
-
-  /// Called by callkit Accept event — sets active call so Flutter screen shows
-  void setIncomingFromCallkit(
-      int requestId, String name, String userCode, String kind) {
-    final req = IncomingCallRequest(
-      requestId: requestId,
-      name:      name,
-      userCode:  userCode,
-      kind:      kind,
-      channel:   '',
-      userId:    0,
-    );
-    state = state.copyWith(incoming: [req], active: req);
-  }
-
-  /// Called by IncomingCallScreen when accept API succeeds directly
-  void markInCall() {
-    state = state.copyWith(inCall: true, isConnecting: false);
-  }
-
-  Future<void> decline(int requestId) async {
-    try {
-      await CallsApi.instance.declineCall(requestId);
-    } catch (_) {}
-    state = state.copyWith(clearActive: true, clearSession: true);
-  }
-
-  Future<void> endCall(int requestId) async {
-    try {
-      await CallsApi.instance.endCall(requestId);
-    } catch (_) {}
-    state = state.copyWith(
-      inCall: false,
-      clearActive: true,
-      clearSession: true,
-    );
+  String _clean(Object e) {
+    var msg = e.toString()
+        .replaceAll('Exception: ', '')
+        .replaceAll('ApiException: ', '');
+    final m = RegExp(r'"error"\s*:\s*"([^"]+)"').firstMatch(msg);
+    if (m != null) msg = m.group(1)!;
+    return msg;
   }
 
   @override
@@ -288,3 +331,6 @@ final incomingCallProvider =
     StateNotifierProvider<IncomingCallNotifier, IncomingCallState>(
   (_) => IncomingCallNotifier(),
 );
+
+/// True while ActiveCallScreen is on screen (the banner hides itself then).
+final callScreenOpenProvider = StateProvider<bool>((_) => false);

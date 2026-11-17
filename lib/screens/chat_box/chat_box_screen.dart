@@ -18,6 +18,7 @@ import '../../models/chat.dart';
 import '../../models/message.dart';
 import '../../providers/message_provider.dart';
 import '../../api/chat_api.dart' show ChatApi, ChatSession;
+import '../../widgets/active_call_banner.dart';
 import 'full_screen_image.dart';
 
 class ChatBoxScreen extends ConsumerStatefulWidget {
@@ -276,6 +277,9 @@ class _ChatBoxScreenState extends ConsumerState<ChatBoxScreen>
       appBar: _buildAppBar(),
       body: Column(
         children: [
+          // ── Live call banner (only while a call is connecting / live) ──
+          const ActiveCallBanner(),
+
           // ── Green chat-live bar (top, only while a chat session is active) ──
           if (msgState.session != null && msgState.sessionSyncedAt != null)
             _ChatLiveBar(
